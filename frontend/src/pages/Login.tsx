@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   GoogleAuthProvider,
   signInWithPopup,
@@ -9,6 +9,36 @@ import './Login.css'
 
 type Role = 'hero' | 'citizen'
 type LoginStep = 'role' | 'profile'
+
+function RoleChoiceArrow() {
+  const arrowRef = useRef<SVGSVGElement>(null)
+  const [isRunning, setIsRunning] = useState(false)
+
+  useEffect(() => {
+    const arrow = arrowRef.current
+    if (!arrow) return
+
+    let inView = false
+    const updatePlayback = () => setIsRunning(inView && !document.hidden)
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = Boolean(entry?.isIntersecting)
+      updatePlayback()
+    })
+
+    observer.observe(arrow)
+    document.addEventListener('visibilitychange', updatePlayback)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', updatePlayback)
+    }
+  }, [])
+
+  return (
+    <svg ref={arrowRef} className="role-screen__choice-arrow" data-running={isRunning} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M3 2 22 12 3 22Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  )
+}
 
 const heroSkills = ['買い物サポート', '荷物を運ぶ', 'スマホ・PCサポート', '話し相手', '道案内', 'その他（自由入力）']
 const rewardOptions = ['無償・気持ちで', 'お礼のお菓子', 'コーヒー1杯', '相談して決める', 'その他（自由入力）']
@@ -155,24 +185,28 @@ export default function Login() {
                 className="role-screen__art-choice role-screen__art-choice--hero"
                 onClick={() => chooseRole('hero')}
                 aria-label="ヒーローとしてはじめる。困っている人を助けたい"
-              />
+              >
+                <span className="role-screen__choice-icon"><RoleChoiceArrow /></span>
+                <span className="role-screen__choice-copy"><strong>ヒーローとしてはじめる</strong><small>困っている人を助けたい</small></span>
+              </button>
               <button
                 type="button"
                 className="role-screen__art-choice role-screen__art-choice--citizen"
                 onClick={() => chooseRole('citizen')}
                 aria-label="助けてほしい人としてはじめる。困ったときに助けてほしい"
-              />
+              >
+                <span className="role-screen__choice-icon"><RoleChoiceArrow /></span>
+                <span className="role-screen__choice-copy"><strong>助けてほしい人としてはじめる</strong><small>困ったときに助けてほしい</small></span>
+              </button>
             </div>
             <div className="role-screen__mobile-choices">
               <button type="button" className="role-screen__mobile-choice role-screen__mobile-choice--hero" onClick={() => chooseRole('hero')}>
-                <span className="role-screen__mobile-choice-icon" aria-hidden="true">▶</span>
+                <span className="role-screen__mobile-choice-icon"><RoleChoiceArrow /></span>
                 <span><strong>ヒーローとしてはじめる</strong><small>困っている人を助けたい</small></span>
-                <span aria-hidden="true">›</span>
               </button>
               <button type="button" className="role-screen__mobile-choice role-screen__mobile-choice--citizen" onClick={() => chooseRole('citizen')}>
-                <span className="role-screen__mobile-choice-icon" aria-hidden="true">▶</span>
+                <span className="role-screen__mobile-choice-icon"><RoleChoiceArrow /></span>
                 <span><strong>助けてほしい人としてはじめる</strong><small>困ったときに助けてほしい</small></span>
-                <span aria-hidden="true">›</span>
               </button>
             </div>
           </div>
@@ -192,21 +226,23 @@ export default function Login() {
           <button type="button" className="profile-setup__back" onClick={() => setStep('role')} aria-label="役割選択に戻る">
             <BackIcon />
           </button>
-          <div className="profile-setup__banner" aria-hidden="true">
-            <b>{isHero ? 'NEARU HELPER GUILD' : 'NEARU CITIZEN GUILD'}</b>
-            <span>{isHero ? 'HERO QUEST' : 'CITIZEN QUEST'}</span>
-            <i>⚑</i>
-          </div>
-          <div className="profile-setup__intro">
-            <div className="profile-setup__avatar">
-              {photoUrl ? <img src={photoUrl} alt="選択したプロフィール写真" /> : <span aria-hidden="true">{roleIcon}</span>}
+          <header className="profile-setup__header">
+            <div className="profile-setup__banner" aria-hidden="true">
+              <b>{isHero ? 'NEARU HELPER GUILD' : 'NEARU CITIZEN GUILD'}</b>
+              <span>{isHero ? 'HERO QUEST' : 'CITIZEN QUEST'}</span>
+              <i>⚑</i>
             </div>
-            <div>
-              <p className="profile-setup__eyebrow">{roleLabel}のプロフィール</p>
-              <h1 id="profile-title">冒険の準備をしよう！</h1>
-              <p>{isHero ? 'あなたの得意なことで、近くの誰かを助けよう。' : '安心して助けを求められるプロフィールを作ろう。'}</p>
+            <div className="profile-setup__intro">
+              <div className="profile-setup__avatar">
+                {photoUrl ? <img src={photoUrl} alt="選択したプロフィール写真" /> : <span aria-hidden="true">{roleIcon}</span>}
+              </div>
+              <div>
+                <p className="profile-setup__eyebrow">{roleLabel}のプロフィール</p>
+                <h1 id="profile-title">冒険の準備をしよう！</h1>
+                <p>{isHero ? 'あなたの得意なことで、近くの誰かを助けよう。' : '安心して助けを求められるプロフィールを作ろう。'}</p>
+              </div>
             </div>
-          </div>
+          </header>
 
           <form className="profile-form" onSubmit={(event) => { event.preventDefault(); void continueFromProfile() }}>
             <label className="profile-photo-picker">
