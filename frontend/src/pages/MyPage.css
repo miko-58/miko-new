@@ -462,8 +462,12 @@
 }
 .hero-my-page__content { padding: 20px var(--gutter) calc(108px + env(safe-area-inset-bottom, 0px)); }
 .hero-my-page .bottom-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 20; box-shadow: 0 -4px 20px #163d2f12; }
-.hero-my-page__topbar { display: flex; align-items: center; justify-content: space-between; width: min(100%, 980px); margin: 0 auto 18px; }
+.hero-my-page__topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(100%, 980px); margin: 0 auto 18px; }
 .hero-my-page__topbar h1 { margin: 0; color: #092f2c; font-size: clamp(26px, 5vw, 38px); font-weight: 900; }
+.hero-my-page__actions { display: flex; align-items: center; gap: 9px; }
+.profile-mode-switch { display: flex; padding: 3px; border: 2px solid #0a473a; border-radius: 12px; background: #fffdf3; }
+.profile-mode-switch button { min-height: 34px; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; color: #406259; font: inherit; font-size: 12px; font-weight: 900; cursor: pointer; }
+.profile-mode-switch button.is-active { background: #197553; color: #fff; }
 .hero-my-page__settings { position: relative; }
 .hero-my-page__settings summary { display: grid; place-items: center; width: 46px; height: 46px; list-style: none; border: 3px solid #0a473a; border-radius: 13px; background: #fffdf3; color: #0a473a; cursor: pointer; }
 .hero-my-page__settings summary::-webkit-details-marker { display: none; }
