@@ -217,11 +217,17 @@ export default function MyPage() {
   }, [user])
 
   useEffect(() => {
-    if (profile && !viewModeInitialized) {
-      setViewMode(profile.role)
-      setViewModeInitialized(true)
+    if (!user || !profile || viewModeInitialized) return
+
+    let savedMode: string | null = null
+    try {
+      savedMode = sessionStorage.getItem(`nearu:mypage-mode:${user.uid}`)
+    } catch {
+      // Fall back to the profile role if browser storage is unavailable.
     }
-  }, [profile, viewModeInitialized])
+    setViewMode(savedMode === 'hero' || savedMode === 'citizen' ? savedMode : profile.role)
+    setViewModeInitialized(true)
+  }, [user, profile, viewModeInitialized])
 
   useEffect(() => {
     if (!user || viewMode !== 'hero') {
@@ -237,6 +243,15 @@ export default function MyPage() {
   if (loading) return <p>読み込み中...</p>
   if (!user) return <p>ログインしてください</p>
   if (!profile) return <p>プロフィールを読み込んでいます...</p>
+
+  const handleModeChange = (mode: HeroProfile['role']) => {
+    setViewMode(mode)
+    try {
+      sessionStorage.setItem(`nearu:mypage-mode:${user.uid}`, mode)
+    } catch {
+      // The mode can still be switched while this page is open.
+    }
+  }
 
   const displayName = profile.profileName || user.displayName || '名前未設定'
   const displayedStats = {
@@ -257,7 +272,7 @@ export default function MyPage() {
       isLoggingOut={isLoggingOut}
       logoutError={logoutError}
       mode={viewMode}
-      onModeChange={setViewMode}
+      onModeChange={handleModeChange}
     />
   }
 
@@ -267,7 +282,7 @@ export default function MyPage() {
         <div className="hero-my-page__topbar">
           <h1>マイページ</h1>
           <div className="hero-my-page__actions">
-            <ProfileModeSwitch mode={viewMode} onChange={setViewMode} />
+            <ProfileModeSwitch mode={viewMode} onChange={handleModeChange} />
             <details className="hero-my-page__settings">
             <summary aria-label="設定"><SettingsIcon aria-hidden="true" /></summary>
             <div>
