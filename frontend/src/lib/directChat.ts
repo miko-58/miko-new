@@ -33,6 +33,11 @@ export function partnerName(chat: DirectChat, uid: string) {
   return chat.names[chat.members.find(member => member !== uid) ?? ''] || '名前未設定'
 }
 
+function activeRole(profile: Record<string, unknown> | undefined): 'hero' | 'citizen' {
+  if (profile?.activeRole === 'hero' || profile?.activeRole === 'citizen') return profile.activeRole
+  return profile?.role === 'hero' ? 'hero' : 'citizen'
+}
+
 /** 同じ2人は同じ部屋を再利用。相手ごとの会話は並行して開始できる。 */
 export async function startDirectChat(db: Firestore, uid: string, partnerUid: string) {
   if (!uid || !partnerUid || uid === partnerUid) throw new DirectChatError('自分とはチャットできません。')
@@ -47,7 +52,7 @@ export async function startDirectChat(db: Firestore, uid: string, partnerUid: st
     if (room.data()?.status === 'active') return
     if (profiles.some(profile => !profile.exists())) throw new DirectChatError('プロフィールが見つかりません。')
     const participantRoles = Object.fromEntries(members.map((member, index) => [member,
-      profiles[index].data()?.role === 'hero' ? 'hero' : 'citizen',
+      activeRole(profiles[index].data()),
     ])) as Record<string, 'hero' | 'citizen'>
     if (participantRoles[uid] !== 'citizen') throw new DirectChatError('チャットを開始できるのは市民として利用しているときだけです。')
     if (participantRoles[partnerUid] !== 'hero') throw new DirectChatError('ヒーローを選択してください。')

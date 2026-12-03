@@ -6,15 +6,6 @@ import { db } from '../lib/firebase'
 
 type RoleMode = 'hero' | 'citizen'
 
-function savedMode(uid: string): RoleMode | null {
-  try {
-    const value = sessionStorage.getItem(`nearu:mypage-mode:${uid}`)
-    return value === 'hero' || value === 'citizen' ? value : null
-  } catch {
-    return null
-  }
-}
-
 /** マイページで選んだ市民／ヒーロー表示を、アプリ内のどの画面でも示す。 */
 export default function RoleIndicator() {
   const { user } = useAuth()
@@ -24,19 +15,13 @@ export default function RoleIndicator() {
   useEffect(() => {
     if (!user) return
 
-    const updateFromProfile = (fallback: RoleMode) => setMode(savedMode(user.uid) ?? fallback)
     const unsubscribe = onSnapshot(doc(db, 'userProfiles', user.uid), (snapshot) => {
-      updateFromProfile(snapshot.data()?.role === 'hero' ? 'hero' : 'citizen')
+      const data = snapshot.data()
+      setMode(data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen')
     })
-    const onModeChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ uid?: string; mode?: RoleMode }>).detail
-      if (detail?.uid === user.uid && (detail.mode === 'hero' || detail.mode === 'citizen')) setMode(detail.mode)
-    }
-    window.addEventListener('nearu:mode-change', onModeChange)
 
     return () => {
       unsubscribe()
-      window.removeEventListener('nearu:mode-change', onModeChange)
     }
   }, [user])
 

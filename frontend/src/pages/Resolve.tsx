@@ -45,17 +45,12 @@ export default function Resolve() {
         if (!room.exists() || room.data().status !== 'active' || !Array.isArray(members) || !members.includes(user.uid)) {
           throw new Error('このやり取りは解決できません。')
         }
-        const heroUid = members.find((member) => member !== user.uid)
+        const roles = room.data().participantRoles
+        if (roles?.[user.uid] !== 'citizen') throw new Error('市民として始めたやり取りだけを解決できます。')
+        const heroUid = members.find((member) => member !== user.uid && roles?.[member] === 'hero')
         if (typeof heroUid !== 'string') throw new Error('評価するヒーローが見つかりません。')
-        const [citizenProfile, heroProfile] = await Promise.all([
-          getDoc(doc(db, 'userProfiles', user.uid)),
-          getDoc(doc(db, 'userProfiles', heroUid)),
-        ])
-        const citizenData = citizenProfile.data()
+        const heroProfile = await getDoc(doc(db, 'userProfiles', heroUid))
         const heroData = heroProfile.data()
-        if (citizenData?.role !== 'citizen' || heroData?.role !== 'hero') {
-          throw new Error('市民がヒーローに評価するやり取りだけを解決できます。')
-        }
         if (!cancelled) {
           setContext({
             heroUid,
