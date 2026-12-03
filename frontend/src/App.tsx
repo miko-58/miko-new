@@ -8,6 +8,7 @@ import Resolve from './pages/Resolve'
 import MyPage from './pages/MyPage'
 import { useAuth } from './contexts/AuthContext'
 import Login from './pages/Login'
+import HeroLocationTracker from './components/HeroLocationTracker'
 import { db } from './lib/firebase'
 
 function AppLayout() {
@@ -52,6 +53,7 @@ function App() {
   }
   return (
     <BrowserRouter>
+      <HeroLocationTracker />
       <Routes>
         <Route path="/" element={<Navigate to="/map" replace />} />
         <Route element={<AppLayout />}>
