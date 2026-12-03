@@ -4,10 +4,13 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function isHero(uid) {
       let profile = get(/databases/$(database)/documents/userProfiles/$(uid)).data;
-      return profile.keys().hasAll(['role']) && profile.role == 'hero';
+      return (profile.keys().hasAll(['activeRole']) && profile.activeRole == 'hero')
+        || (!profile.keys().hasAll(['activeRole']) && profile.keys().hasAll(['role']) && profile.role == 'hero');
     }
     function isCitizen(uid) {
-      return !isHero(uid);
+      let profile = get(/databases/$(database)/documents/userProfiles/$(uid)).data;
+      return (profile.keys().hasAll(['activeRole']) && profile.activeRole == 'citizen')
+        || (!profile.keys().hasAll(['activeRole']) && (!profile.keys().hasAll(['role']) || profile.role != 'hero'));
     }
 
     match /directChats/{chatId} {
@@ -187,14 +190,11 @@ service cloud.firestore {
         // 送信済みメッセージの編集・削除は許可しない。
       }
 
-      // 場所ドキュメントはログイン済みユーザーが担当者決定前から読める。
-      // それ以外の private ドキュメントは従来どおり当事者に限定する。
+      // 市民の場所は、投稿者本人以外には公開しない。
       match /private/{privateDocument} {
         allow read: if request.auth != null
           && exists(/databases/$(database)/documents/helpPosts/$(postId))
-          && (privateDocument == 'location'
-            || get(/databases/$(database)/documents/helpPosts/$(postId)).data.authorUid == request.auth.uid
-            || get(/databases/$(database)/documents/helpPosts/$(postId)).data.acceptedHelperUid == request.auth.uid);
+          && get(/databases/$(database)/documents/helpPosts/$(postId)).data.authorUid == request.auth.uid;
 
         // 投稿を作るときに、投稿者が同時に場所情報を保存する。
         allow create: if request.auth != null
@@ -206,8 +206,10 @@ service cloud.firestore {
     }
 
     match /userProfiles/{userId} {
-      // ヒーローの公開プロフィールは、ログイン済みユーザーが地図上で確認できる。
-      allow read: if request.auth != null;
+      // 本人は自分のプロフィールを読める。ほかの利用者に公開するのは、現在ヒーローとして活動中のプロフィールだけ。
+      allow read: if request.auth != null && (request.auth.uid == userId
+        || (resource.data.keys().hasAll(['activeRole']) && resource.data.activeRole == 'hero')
+        || (!resource.data.keys().hasAll(['activeRole']) && resource.data.keys().hasAll(['role']) && resource.data.role == 'hero'));
 
       function initialHelperCount() {
         let data = request.resource.data;
@@ -244,10 +246,6 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/directChats/$(chatId))
             && request.auth.uid in room().members;
         }
-        function isRole(uid, role) {
-          let profile = get(/databases/$(database)/documents/userProfiles/$(uid)).data;
-          return profile.keys().hasAll(['role']) && profile.role == role;
-        }
         function validCitizenResult() {
           let data = request.resource.data;
           return isResultParticipant()
@@ -255,8 +253,8 @@ service cloud.firestore {
             && room().members.size() == 2
             && userId in room().members
             && request.auth.uid != userId
-            && isRole(request.auth.uid, 'citizen')
-            && isRole(userId, 'hero')
+            && room().participantRoles[request.auth.uid] == 'citizen'
+            && room().participantRoles[userId] == 'hero'
             && data.keys().hasOnly(['citizenUid', 'rating', 'outerPhotoUrl', 'innerPhotoUrl', 'createdAt'])
             && data.citizenUid == request.auth.uid
             && data.rating is int && data.rating >= 1 && data.rating <= 5

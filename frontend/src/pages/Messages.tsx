@@ -22,7 +22,8 @@ function ConversationList({ uid }: { uid: string }) {
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   useEffect(() => onSnapshot(doc(db, 'userProfiles', uid), (snapshot) => {
-    setViewerRole(snapshot.data()?.role === 'hero' ? 'hero' : 'citizen')
+    const data = snapshot.data()
+    setViewerRole(data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen')
   }, () => setViewerRole(null)), [uid])
   useEffect(() => onSnapshot(query(collection(db, 'directChats'), where('members', 'array-contains', uid)), (snapshot) => {
     setRooms(snapshot.docs.map(room => readDirectChat(room.id, room.data()))

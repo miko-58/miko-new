@@ -115,16 +115,21 @@ export default function MapView() {
       return
     }
     return onSnapshot(doc(db, 'userProfiles', user.uid), (snapshot) => {
-      setViewerRole(snapshot.data()?.role === 'hero' ? 'hero' : 'citizen')
+      const data = snapshot.data()
+      setViewerRole(data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen')
     }, () => setViewerRole(null))
   }, [user])
 
   useEffect(() => {
-    const heroesQuery = query(collection(db, 'userProfiles'), where('role', '==', 'hero'))
+    const heroesQuery = query(collection(db, 'userProfiles'), where('activeRole', '==', 'hero'))
     return onSnapshot(heroesQuery, (snapshot) => {
       setHeroPins(snapshot.docs.flatMap((hero) => {
         if (hero.id === user?.uid) return []
         const data = hero.data()
+        const role = data.activeRole === 'hero' || (data.activeRole !== 'citizen' && data.role === 'hero')
+          ? 'hero'
+          : 'citizen'
+        if (role !== 'hero') return []
         const location = data.heroLocation
         if (
           !location

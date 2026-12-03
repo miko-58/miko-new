@@ -1,7 +1,7 @@
 import HeroMemories from '../components/HeroMemories'
 import { useEffect, useRef, useState } from 'react'
 import { signOut } from 'firebase/auth'
-import { collection, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { collection, deleteField, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { useAuth } from '../contexts/AuthContext'
 import { auth, db } from '../lib/firebase'
 import { emptyUserStats, readUserStats, type UserStats } from '../lib/userProfile'
@@ -11,6 +11,7 @@ import './MyPage.css'
 
 type HeroProfile = {
   role: 'hero' | 'citizen'
+  activeRole: 'hero' | 'citizen'
   profileName: string
   skills: string[]
   reward: string
@@ -42,6 +43,7 @@ function HeroMyPage({
   onLogout,
   isLoggingOut,
   logoutError,
+  modeError,
   mode,
   onModeChange,
 }: {
@@ -54,6 +56,7 @@ function HeroMyPage({
   onLogout: () => void
   isLoggingOut: boolean
   logoutError: string
+  modeError: string
   mode: 'hero' | 'citizen'
   onModeChange: (mode: 'hero' | 'citizen') => void
 }) {
@@ -67,7 +70,7 @@ function HeroMyPage({
       <div className="hero-my-page__topbar">
         <h1>マイページ</h1>
         <div className="hero-my-page__actions">
-          <ProfileModeSwitch mode={mode} onChange={onModeChange} />
+          <ProfileModeSwitch mode={mode} onChange={(nextMode) => { void onModeChange(nextMode) }} />
           <details className="hero-my-page__settings">
           <summary aria-label="設定"><SettingsIcon aria-hidden="true" /></summary>
           <div>
@@ -120,6 +123,7 @@ function HeroMyPage({
         </div>
       </section>
       <HeroMemories key={user.uid} user={user} />
+      {modeError && <p role="alert">{modeError}</p>}
     </div>
     <BottomNav />
   </div>
@@ -174,7 +178,7 @@ export default function MyPage() {
   const [receivedRatings, setReceivedRatings] = useState({ sum: 0, count: 0 })
   const [profile, setProfile] = useState<HeroProfile | null>(null)
   const [viewMode, setViewMode] = useState<'hero' | 'citizen'>('citizen')
-  const [viewModeInitialized, setViewModeInitialized] = useState(false)
+  const [modeError, setModeError] = useState('')
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
@@ -195,7 +199,6 @@ export default function MyPage() {
     if (!user) {
       setStats(emptyUserStats)
       setProfile(null)
-      setViewModeInitialized(false)
       return
     }
 
@@ -204,30 +207,19 @@ export default function MyPage() {
       setStats(readUserStats(data))
       setProfile({
         role: data?.role === 'hero' ? 'hero' : 'citizen',
+        activeRole: data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen',
         profileName: typeof data?.profileName === 'string' ? data.profileName : '',
         skills: Array.isArray(data?.skills) ? data.skills.filter((skill): skill is string => typeof skill === 'string') : [],
         reward: typeof data?.reward === 'string' ? data.reward : '',
         offeredReward: typeof data?.offeredReward === 'string' ? data.offeredReward : '',
         gender: typeof data?.gender === 'string' ? data.gender : '',
       })
+      setViewMode(data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen')
     }, () => {
       setStats(emptyUserStats)
       setProfile(null)
     })
   }, [user])
-
-  useEffect(() => {
-    if (!user || !profile || viewModeInitialized) return
-
-    let savedMode: string | null = null
-    try {
-      savedMode = sessionStorage.getItem(`nearu:mypage-mode:${user.uid}`)
-    } catch {
-      // Fall back to the profile role if browser storage is unavailable.
-    }
-    setViewMode(savedMode === 'hero' || savedMode === 'citizen' ? savedMode : profile.role)
-    setViewModeInitialized(true)
-  }, [user, profile, viewModeInitialized])
 
   useEffect(() => {
     if (!user || viewMode !== 'hero') {
@@ -244,14 +236,21 @@ export default function MyPage() {
   if (!user) return <p>ログインしてください</p>
   if (!profile) return <p>プロフィールを読み込んでいます...</p>
 
-  const handleModeChange = (mode: HeroProfile['role']) => {
+  const handleModeChange = async (mode: HeroProfile['role']) => {
+    if (mode === viewMode) return
+    const previousMode = viewMode
     setViewMode(mode)
+    setModeError('')
     try {
-      sessionStorage.setItem(`nearu:mypage-mode:${user.uid}`, mode)
+      await updateDoc(doc(db, 'userProfiles', user.uid), {
+        activeRole: mode,
+        ...(mode === 'citizen' ? { heroLocation: deleteField(), heroLocationUpdatedAt: deleteField() } : {}),
+        updatedAt: serverTimestamp(),
+      })
     } catch {
-      // The mode can still be switched while this page is open.
+      setViewMode(previousMode)
+      setModeError('役割を切り替えられませんでした。もう一度お試しください。')
     }
-    window.dispatchEvent(new CustomEvent('nearu:mode-change', { detail: { uid: user.uid, mode } }))
   }
 
   const displayName = profile.profileName || user.displayName || '名前未設定'
@@ -272,8 +271,9 @@ export default function MyPage() {
       onLogout={() => void handleLogout()}
       isLoggingOut={isLoggingOut}
       logoutError={logoutError}
+      modeError={modeError}
       mode={viewMode}
-      onModeChange={handleModeChange}
+      onModeChange={(mode) => { void handleModeChange(mode) }}
     />
   }
 
@@ -283,7 +283,7 @@ export default function MyPage() {
         <div className="hero-my-page__topbar">
           <h1>マイページ</h1>
           <div className="hero-my-page__actions">
-            <ProfileModeSwitch mode={viewMode} onChange={handleModeChange} />
+            <ProfileModeSwitch mode={viewMode} onChange={(mode) => { void handleModeChange(mode) }} />
             <details className="hero-my-page__settings">
             <summary aria-label="設定"><SettingsIcon aria-hidden="true" /></summary>
             <div>
@@ -323,6 +323,7 @@ export default function MyPage() {
             </div>
           )}
         </section>
+        {modeError && <p role="alert">{modeError}</p>}
         <section className="hero-my-page__activity" aria-labelledby="citizen-activity-title">
           <h2 id="citizen-activity-title">あなたの活動</h2>
           <div className="hero-my-page__activity-grid">

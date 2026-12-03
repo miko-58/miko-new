@@ -79,6 +79,7 @@ function onboardingFields(profile: OnboardingProfile | null) {
 
   return {
     role: profile.role,
+    activeRole: profile.role,
     profileName: profile.name,
     skills: profile.skills,
     gender: profile.gender,
@@ -107,11 +108,15 @@ export async function ensureUserProfile(user: User) {
     const profile = await transaction.get(profileRef)
     if (!profile.exists()) {
       transaction.set(profileRef, initialProfile(onboarding))
-    } else if (onboarding) {
-      transaction.update(profileRef, {
+    } else {
+      const current = profile.data()
+      const fields = {
         ...onboardingFields(onboarding),
-        updatedAt: serverTimestamp(),
-      })
+        ...(current.activeRole === 'hero' || current.activeRole === 'citizen'
+          ? {}
+          : { activeRole: current.role === 'hero' ? 'hero' : 'citizen' }),
+      }
+      if (Object.keys(fields).length) transaction.update(profileRef, { ...fields, updatedAt: serverTimestamp() })
     }
   })
 

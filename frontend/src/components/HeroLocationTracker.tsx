@@ -58,7 +58,11 @@ export default function HeroLocationTracker() {
     }
 
     const unsubscribe = onSnapshot(doc(db, 'userProfiles', activeUid), (snapshot) => {
-      if (snapshot.data()?.role === 'hero') startTracking()
+      const data = snapshot.data()
+      const role = data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero')
+        ? 'hero'
+        : 'citizen'
+      if (role === 'hero') startTracking()
       else stopTracking()
     })
 
