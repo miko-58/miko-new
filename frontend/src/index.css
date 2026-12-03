@@ -92,6 +92,10 @@ p {
   min-height: 100dvh;
 }
 
+.role-indicator { position: fixed; z-index: 50; top: max(10px, env(safe-area-inset-top, 0px)); right: 12px; display: flex; align-items: center; gap: 5px; margin: 0; padding: 7px 10px; border: 2px solid #073f34; border-radius: 999px; background: #fffef7eb; box-shadow: 0 2px 8px #073f3420; color: #073f34; font-size: 12px; font-weight: 900; pointer-events: none; }
+.role-indicator--hero { background: #e5f4dfeb; }
+.role-indicator--citizen { background: #fff3c9eb; }
+
 .screen {
   flex: 1;
   display: flex;

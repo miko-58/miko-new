@@ -9,11 +9,13 @@ import MyPage from './pages/MyPage'
 import { useAuth } from './contexts/AuthContext'
 import Login from './pages/Login'
 import HeroLocationTracker from './components/HeroLocationTracker'
+import RoleIndicator from './components/RoleIndicator'
 import { db } from './lib/firebase'
 
 function AppLayout() {
   return (
     <div className="app-shell">
+      <RoleIndicator />
       <div className="app-shell__main">
         <Outlet />
       </div>
