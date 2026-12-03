@@ -236,8 +236,9 @@ export default function MyPage() {
 
   if (loading) return <p>読み込み中...</p>
   if (!user) return <p>ログインしてください</p>
+  if (!profile) return <p>プロフィールを読み込んでいます...</p>
 
-  const displayName = profile?.profileName || user.displayName || '名前未設定'
+  const displayName = profile.profileName || user.displayName || '名前未設定'
   const displayedStats = {
     ...stats,
     ratingSum: stats.ratingSum + receivedRatings.sum,
