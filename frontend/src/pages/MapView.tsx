@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore'
-import { Circle, CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet'
+import { Circle, CircleMarker, MapContainer, Pane, Popup, TileLayer, useMap } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { DirectChatError, startDirectChat } from '../lib/directChat'
@@ -206,6 +206,13 @@ export default function MapView() {
             maxZoom={19}
           />
           <MapViewport position={position} />
+          {coordinates && position && <>
+            <Circle center={coordinates} radius={position.accuracy} interactive={false} pathOptions={{ color: '#159868', weight: 2, fillColor: '#b9ead0', fillOpacity: 0.22 }} />
+            <CircleMarker center={coordinates} radius={13} pathOptions={{ color: '#fff', weight: 5, fillColor: '#159868', fillOpacity: 1 }}>
+              <Popup>あなたの現在地</Popup>
+            </CircleMarker>
+          </>}
+          <Pane name="hero-markers" style={{ zIndex: 450 }}>
           {heroPins.map((hero) => (
             <CircleMarker
               key={hero.id}
@@ -222,12 +229,7 @@ export default function MapView() {
               </Popup>
             </CircleMarker>
           ))}
-          {coordinates && position && <>
-            <Circle center={coordinates} radius={position.accuracy} pathOptions={{ color: '#159868', weight: 2, fillColor: '#b9ead0', fillOpacity: 0.22 }} />
-            <CircleMarker center={coordinates} radius={13} pathOptions={{ color: '#fff', weight: 5, fillColor: '#159868', fillOpacity: 1 }}>
-              <Popup>あなたの現在地</Popup>
-            </CircleMarker>
-          </>}
+          </Pane>
         </MapContainer>
 
         <button
