@@ -43,6 +43,5 @@ Firestoreのルールも対象プロジェクトへ反映されている必要�
 写真はauthenticatedのJPEGとして保存し、本人のFirestore記録を確認してから1時間有効のURLを発行します。未署名の参照URLを直接開いても表示されません。アップロードは最大8MBです。
 仕様: https://cloudinary.com/documentation/image_upload_api_reference
 
-新規保存にAzure設定は不要です。既存のAzure写真の表示には従来のAZURE_STORAGE_*設定を残してください。
 開発時の/apiはViteからポート3000へ転送します。本番では/apiの転送またはVITE_API_BASE_URLの設定が必要です。
 カメラはlocalhostまたはHTTPSで利用してください。

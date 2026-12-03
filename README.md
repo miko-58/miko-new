@@ -184,7 +184,6 @@ Nearuは、そんな小さな助け合いが自然に生まれる社会を目指
 
 - **Firebase Admin SDK**：`FIREBASE_PROJECT_ID`、`FIREBASE_CLIENT_EMAIL`、`FIREBASE_PRIVATE_KEY` を設定します。バックエンドの起動に必要です。
 - **Cloudinary**：`CLOUDINARY_CLOUD_NAME`、`CLOUDINARY_API_KEY`、`CLOUDINARY_API_SECRET` を設定します。写真のアップロード・表示に必要です。
-- **Azure Storage**：過去にAzureへ保存した写真を表示する場合のみ、サンプルにあるAzure用の設定が必要です。
 
 秘密鍵やAPIシークレットはGitにコミットせず、フロントエンドにも設定しないでください。接続情報はプロジェクトの管理者に確認してください。
 

@@ -19,7 +19,6 @@
     "npm": ">=11.19.0 <12"
   },
   "dependencies": {
-    "@azure/storage-blob": "^12.34.0",
     "@types/multer": "^2.2.0",
     "cloudinary": "^2.11.0",
     "cors": "^2.8.6",

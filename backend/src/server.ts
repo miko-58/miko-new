@@ -1,5 +1,4 @@
 import { getFirestore } from 'firebase-admin/firestore';
-import { resultPhotoBlobName } from './resultPhotos.js';
 import { cloudinaryConfig, signCloudinaryPhoto, uploadCloudinaryPhoto } from './cloudinaryPhotos.js';
 import express from "express";
 import cors from "cors";
@@ -7,7 +6,6 @@ import dotenv from "dotenv";
 import multer from "multer";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { BlobServiceClient, BlobSASPermissions, generateBlobSASQueryParameters, SASProtocol, StorageSharedKeyCredential } from "@azure/storage-blob";
 
 // 個人の秘密情報はGit管理外の .env.local に置き、共有用 .env は不足分だけ補う。
 dotenv.config({ path: ".env.local" });
@@ -31,9 +29,6 @@ const firebaseApp = getApps()[0] ?? initializeApp({
     privateKey: (process.env.FIREBASE_PRIVATE_KEY ?? "").replace(/\\n/g, "\n"),
   }),
 });
-const accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME;
-const accountKey = process.env.AZURE_STORAGE_ACCOUNT_KEY;
-const containerName = process.env.AZURE_STORAGE_CONTAINER_NAME;
 
 app.post("/api/photos", upload.single("photo"), async (req, res) => {
   try {
@@ -74,17 +69,10 @@ app.get('/api/result-photos/:chatId', async (req, res) => {
     const record = await getFirestore(firebaseApp).collection('userProfiles').doc(uid).collection('ratings').doc(chatId).get();
     if (!record.exists) return res.status(404).json({ error: '写真の記録が見つかりません' });
     const data = record.data()!;
-    const sign = (value: unknown) => {
-      if (typeof value === 'string' && new URL(value).hostname === 'res.cloudinary.com') return signCloudinaryPhoto(value);
-      if (!accountName || !accountKey || !containerName) throw new Error('Azure settings missing');
-      const credential = new StorageSharedKeyCredential(accountName, accountKey);
-      const container = new BlobServiceClient(`https://${accountName}.blob.core.windows.net`, credential).getContainerClient(containerName);
-      const blobName = resultPhotoBlobName(value, accountName, containerName);
-      const sas = generateBlobSASQueryParameters({ containerName, blobName, permissions: BlobSASPermissions.parse('r'),
-        startsOn: new Date(Date.now() - 300000), expiresOn: new Date(Date.now() + 3600000), protocol: SASProtocol.Https }, credential).toString();
-      return `${container.getBlockBlobClient(blobName).url}?${sas}`;
-    };
-    return res.json({ outerPhotoUrl: sign(data.outerPhotoUrl), innerPhotoUrl: sign(data.innerPhotoUrl) });
+    return res.json({
+      outerPhotoUrl: signCloudinaryPhoto(data.outerPhotoUrl),
+      innerPhotoUrl: signCloudinaryPhoto(data.innerPhotoUrl),
+    });
   } catch {
     return res.status(500).json({ error: '写真を読み込めませんでした' });
   }
