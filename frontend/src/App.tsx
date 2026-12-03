@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { doc, onSnapshot } from 'firebase/firestore'
 import MapView from './pages/MapView'
 import Messages from './pages/Messages'
 import Chat from './pages/Chat'
@@ -6,6 +8,7 @@ import Resolve from './pages/Resolve'
 import MyPage from './pages/MyPage'
 import { useAuth } from './contexts/AuthContext'
 import Login from './pages/Login'
+import { db } from './lib/firebase'
 
 function AppLayout() {
   return (
@@ -19,12 +22,32 @@ function AppLayout() {
 
 function App() {
   const { user, loading } = useAuth()
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileComplete, setProfileComplete] = useState(false)
 
-  if (loading) {
+  useEffect(() => {
+    if (!user) {
+      setProfileLoading(false)
+      setProfileComplete(false)
+      return
+    }
+
+    setProfileLoading(true)
+    return onSnapshot(doc(db, 'userProfiles', user.uid), (snapshot) => {
+      const profileName = snapshot.data()?.profileName
+      setProfileComplete(typeof profileName === 'string' && profileName.trim().length > 0)
+      setProfileLoading(false)
+    }, () => {
+      setProfileComplete(false)
+      setProfileLoading(false)
+    })
+  }, [user])
+
+  if (loading || profileLoading) {
     return <p>読み込み中...</p>
   }
 
-  if (!user) {
+  if (!user || !profileComplete) {
     return <Login />
   }
   return (

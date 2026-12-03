@@ -24,6 +24,14 @@ function RewardIcon() {
     <path d="M12 7H7.5A2.5 2.5 0 1 1 10 4.5L12 7Zm0 0h4.5A2.5 2.5 0 1 0 14 4.5L12 7Z" />
   </svg>
 }
+
+function ProfileModeSwitch({ mode, onChange }: { mode: 'hero' | 'citizen'; onChange: (mode: 'hero' | 'citizen') => void }) {
+  return <div className="profile-mode-switch" role="group" aria-label="マイページの表示を切り替える">
+    <button type="button" className={mode === 'citizen' ? 'is-active' : ''} onClick={() => onChange('citizen')}>市民</button>
+    <button type="button" className={mode === 'hero' ? 'is-active' : ''} onClick={() => onChange('hero')}>ヒーロー</button>
+  </div>
+}
+
 function HeroMyPage({
   user,
   profile,
@@ -34,6 +42,8 @@ function HeroMyPage({
   onLogout,
   isLoggingOut,
   logoutError,
+  mode,
+  onModeChange,
 }: {
   user: NonNullable<ReturnType<typeof useAuth>['user']>
   profile: HeroProfile
@@ -44,6 +54,8 @@ function HeroMyPage({
   onLogout: () => void
   isLoggingOut: boolean
   logoutError: string
+  mode: 'hero' | 'citizen'
+  onModeChange: (mode: 'hero' | 'citizen') => void
 }) {
   const joinedAt = user.metadata.creationTime ? new Date(user.metadata.creationTime) : null
   const joinedLabel = joinedAt && !Number.isNaN(joinedAt.getTime())
@@ -54,13 +66,16 @@ function HeroMyPage({
     <div className="screen__scroll hero-my-page__content">
       <div className="hero-my-page__topbar">
         <h1>マイページ</h1>
-        <details className="hero-my-page__settings">
+        <div className="hero-my-page__actions">
+          <ProfileModeSwitch mode={mode} onChange={onModeChange} />
+          <details className="hero-my-page__settings">
           <summary aria-label="設定"><SettingsIcon aria-hidden="true" /></summary>
           <div>
             <button type="button" onClick={onLogout} disabled={isLoggingOut}>{isLoggingOut ? 'ログアウト中…' : 'ログアウト'}</button>
             {logoutError && <p role="alert">{logoutError}</p>}
           </div>
-        </details>
+          </details>
+        </div>
       </div>
       <section className="hero-my-page__profile" aria-label="ヒーロープロフィール">
         <img className="hero-my-page__banner" src="/images/profile-hero-banner.png" alt="" />
@@ -158,6 +173,8 @@ export default function MyPage() {
   const [stats, setStats] = useState<UserStats>(emptyUserStats)
   const [receivedRatings, setReceivedRatings] = useState({ sum: 0, count: 0 })
   const [profile, setProfile] = useState<HeroProfile | null>(null)
+  const [viewMode, setViewMode] = useState<'hero' | 'citizen'>('citizen')
+  const [viewModeInitialized, setViewModeInitialized] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
@@ -178,6 +195,7 @@ export default function MyPage() {
     if (!user) {
       setStats(emptyUserStats)
       setProfile(null)
+      setViewModeInitialized(false)
       return
     }
 
@@ -199,7 +217,14 @@ export default function MyPage() {
   }, [user])
 
   useEffect(() => {
-    if (!user || profile?.role !== 'hero') {
+    if (profile && !viewModeInitialized) {
+      setViewMode(profile.role)
+      setViewModeInitialized(true)
+    }
+  }, [profile, viewModeInitialized])
+
+  useEffect(() => {
+    if (!user || viewMode !== 'hero') {
       setReceivedRatings({ sum: 0, count: 0 })
       return
     }
@@ -207,19 +232,20 @@ export default function MyPage() {
       const values = snapshot.docs.map((rating) => rating.data().rating).filter((rating): rating is number => typeof rating === 'number' && rating >= 1 && rating <= 5)
       setReceivedRatings({ sum: values.reduce((total, rating) => total + rating, 0), count: values.length })
     }, () => setReceivedRatings({ sum: 0, count: 0 }))
-  }, [profile?.role, user])
+  }, [user, viewMode])
 
   if (loading) return <p>読み込み中...</p>
   if (!user) return <p>ログインしてください</p>
+  if (!profile) return <p>プロフィールを読み込んでいます...</p>
 
-  const displayName = profile?.profileName || user.displayName || '名前未設定'
+  const displayName = profile.profileName || user.displayName || '名前未設定'
   const displayedStats = {
     ...stats,
     ratingSum: stats.ratingSum + receivedRatings.sum,
     ratingCount: stats.ratingCount + receivedRatings.count,
   }
 
-  if (profile?.role === 'hero') {
+  if (viewMode === 'hero') {
     return <HeroMyPage
       user={user}
       profile={profile}
@@ -230,6 +256,8 @@ export default function MyPage() {
       onLogout={() => void handleLogout()}
       isLoggingOut={isLoggingOut}
       logoutError={logoutError}
+      mode={viewMode}
+      onModeChange={setViewMode}
     />
   }
 
@@ -238,7 +266,9 @@ export default function MyPage() {
       <div className="screen__scroll hero-my-page__content">
         <div className="hero-my-page__topbar">
           <h1>マイページ</h1>
-          <details className="hero-my-page__settings">
+          <div className="hero-my-page__actions">
+            <ProfileModeSwitch mode={viewMode} onChange={setViewMode} />
+            <details className="hero-my-page__settings">
             <summary aria-label="設定"><SettingsIcon aria-hidden="true" /></summary>
             <div>
               <button type="button" onClick={() => void handleLogout()} disabled={isLoggingOut}>
@@ -246,7 +276,8 @@ export default function MyPage() {
               </button>
               {logoutError && <p role="alert">{logoutError}</p>}
             </div>
-          </details>
+            </details>
+          </div>
         </div>
         <section className="hero-my-page__profile" aria-label="市民プロフィール">
           <img className="hero-my-page__banner" src="/images/profile-hero-banner.png" alt="" />
