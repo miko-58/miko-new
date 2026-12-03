@@ -251,6 +251,7 @@ export default function MyPage() {
     } catch {
       // The mode can still be switched while this page is open.
     }
+    window.dispatchEvent(new CustomEvent('nearu:mode-change', { detail: { uid: user.uid, mode } }))
   }
 
   const displayName = profile.profileName || user.displayName || '名前未設定'
