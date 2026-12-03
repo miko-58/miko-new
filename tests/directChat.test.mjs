@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing'
 import { collection, doc, getDoc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, addDoc } from 'firebase/firestore'
-import { directChatId, startDirectChat, endDirectChat, sendDirectMessage } from '../frontend/src/lib/directChat.ts'
+import { startDirectChat, endDirectChat, sendDirectMessage } from '../frontend/src/lib/directChat.ts'
 
 let env
 const clients = new Map()
@@ -23,18 +23,19 @@ beforeEach(async () => {
     ].map(([uid, role]) => setDoc(doc(context.firestore(), 'userProfiles', uid), { profileName: uid, role })))
   })
 })
-test('pair identity, participant reads, private messages and member query', async () => {
+test('each request creates a new room, with participant-only messages and member query', async () => {
   const id = await startDirectChat(db('a'), 'a', 'b')
-  assert.equal(await startDirectChat(db('b'), 'b', 'a'), id)
-  assert.notEqual(directChatId('a', 'b_c'), directChatId('a_b', 'c'))
   await sendDirectMessage(db('a'), id, 'a', 'こんにちは')
   await assertSucceeds(getDocs(collection(db('b'), 'directChats', id, 'messages')))
   await assertFails(getDoc(doc(db('c'), 'directChats', id)))
   await assertFails(getDocs(collection(db('c'), 'directChats', id, 'messages')))
   await assertFails(sendDirectMessage(db('c'), id, 'c', 'unauthorized'))
   await assertFails(sendDirectMessage(db('a'), id, 'b', 'spoof'))
+  await endDirectChat(db('a'), 'a', id)
+  const nextId = await startDirectChat(db('a'), 'a', 'b')
+  assert.notEqual(nextId, id)
   const list = await getDocs(query(collection(db('a'), 'directChats'), where('members', 'array-contains', 'a')))
-  assert.equal(list.size, 1)
+  assert.equal(list.size, 2)
   await assertFails(getDocs(collection(db('a'), 'directChats')))
 })
 test('a hero can receive simultaneous conversations from different citizens', async () => {
@@ -45,9 +46,9 @@ test('a hero can receive simultaneous conversations from different citizens', as
   await assert.rejects(startDirectChat(db('b'), 'b', 'd'))
   await assert.rejects(startDirectChat(db('d'), 'd', 'b'))
 })
-test('a citizen can start conversations with multiple heroes', async () => {
-  const results = await Promise.allSettled([startDirectChat(db('a'), 'a', 'b'), startDirectChat(db('a'), 'a', 'd')])
-  assert.equal(results.filter(result => result.status === 'fulfilled').length, 2)
+test('a citizen can have only one active request at a time', async () => {
+  await startDirectChat(db('a'), 'a', 'b')
+  await assert.rejects(startDirectChat(db('a'), 'a', 'd'), /現在のやり取りを終了/)
 })
 test('hero pairs cannot start a direct chat', async () => {
   await env.withSecurityRulesDisabled(async context => {
@@ -55,7 +56,7 @@ test('hero pairs cannot start a direct chat', async () => {
   })
   await assert.rejects(startDirectChat(db('a'), 'a', 'b'), /市民として/)
 
-  const id = directChatId('a', 'b')
+  const id = 'abcdefghijklmnopqrst'
   const batch = writeBatch(db('a'))
   batch.set(doc(db('a'), 'directChats', id), {
     members: ['a', 'b'], names: { a: 'a', b: 'b' }, status: 'active', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
@@ -79,25 +80,25 @@ test('only a citizen can leave one rating and two result photos for a hero', asy
   await assertFails(setDoc(result, { ...data, rating: 1 }))
   await assertFails(setDoc(doc(db('b'), 'userProfiles', 'b', 'ratings', id), { ...data, citizenUid: 'b' }))
 })
-test('only the citizen requester can end and history survives reopening', async () => {
+test('only the citizen requester can end, and a new request keeps the old history closed', async () => {
   const id = await startDirectChat(db('a'), 'a', 'b')
   await sendDirectMessage(db('a'), id, 'a', '残す履歴')
   await assert.rejects(endDirectChat(db('b'), 'b', id), /始めた市民だけ/)
   await endDirectChat(db('a'), 'a', id)
   await assertFails(sendDirectMessage(db('b'), id, 'b', 'closed'))
-  const next = await startDirectChat(db('c'), 'c', 'd')
   await endDirectChat(db('a'), 'a', id) // 終了済みの再操作で他の会話へ影響しない。
-  assert.equal(await startDirectChat(db('a'), 'a', 'b'), id)
-  await endDirectChat(db('c'), 'c', next)
+  const next = await startDirectChat(db('a'), 'a', 'b')
+  assert.notEqual(next, id)
   assert.equal((await getDocs(collection(db('a'), 'directChats', id, 'messages'))).size, 1)
-  await sendDirectMessage(db('b'), id, 'b', '再開')
+  await assertFails(sendDirectMessage(db('b'), id, 'b', '再開'))
+  await sendDirectMessage(db('b'), next, 'b', '新しい依頼')
 })
 test('direct writes cannot change participants or delete history', async () => {
   const id = await startDirectChat(db('a'), 'a', 'b')
   await assertFails(updateDoc(doc(db('a'), 'directChats', id), { status: 'closed', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(doc(db('a'), 'directChats', id), { members: ['a', 'c'], updatedAt: serverTimestamp() }))
   await assertFails(deleteDoc(doc(db('a'), 'directChats', id)))
-  const other = directChatId('a', 'c')
+  const other = 'abcdefghijklmnopqrstu'
   const batch = writeBatch(db('a'))
   batch.set(doc(db('a'), 'directChats', other), { members: ['a', 'c'], names: { a: 'a', c: 'c' }, status: 'active', createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
   await assertFails(batch.commit())
