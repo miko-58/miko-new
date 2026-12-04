@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, runTransaction, serverTimestamp, Timestamp, type Firestore } from 'firebase/firestore'
+import { addDoc, collection, doc, getDocs, query, runTransaction, serverTimestamp, Timestamp, where, type Firestore } from 'firebase/firestore'
 
 export const MAX_MESSAGE_LENGTH = 2000
 export class DirectChatError extends Error {}
@@ -10,11 +10,6 @@ export type DirectChat = {
   requesterUid: string
   status: 'active' | 'closed'
   updatedAt: number
-}
-
-// 長さを含め、区切り文字を含むUIDでも別の組み合わせと衝突させない。
-export function directChatId(a: string, b: string) {
-  return `v2_${[a, b].sort().map(uid => `${uid.length}:${uid}`).join('')}`
 }
 
 export function readDirectChat(id: string, data: Record<string, unknown>): DirectChat {
@@ -38,18 +33,17 @@ function activeRole(profile: Record<string, unknown> | undefined): 'hero' | 'cit
   return profile?.role === 'hero' ? 'hero' : 'citizen'
 }
 
-/** 同じ2人は同じ部屋を再利用。相手ごとの会話は並行して開始できる。 */
+/** 依頼を開始するたびに、新しい会話部屋を作る。 */
 export async function startDirectChat(db: Firestore, uid: string, partnerUid: string) {
   if (!uid || !partnerUid || uid === partnerUid) throw new DirectChatError('自分とはチャットできません。')
   const members = [uid, partnerUid].sort()
-  const id = directChatId(uid, partnerUid)
+  const roomRef = doc(collection(db, 'directChats'))
+  const currentRooms = await getDocs(query(collection(db, 'directChats'), where('members', 'array-contains', uid)))
+  if (currentRooms.docs.some(room => room.data().status === 'active' && room.data().requesterUid === uid)) {
+    throw new DirectChatError('現在のやり取りを終了してから、新しい依頼を始めてください。')
+  }
   await runTransaction(db, async transaction => {
-    const roomRef = doc(db, 'directChats', id)
-    const [room, ...profiles] = await Promise.all([
-      transaction.get(roomRef),
-      ...members.map(member => transaction.get(doc(db, 'userProfiles', member))),
-    ])
-    if (room.data()?.status === 'active') return
+    const profiles = await Promise.all(members.map(member => transaction.get(doc(db, 'userProfiles', member))))
     if (profiles.some(profile => !profile.exists())) throw new DirectChatError('プロフィールが見つかりません。')
     const participantRoles = Object.fromEntries(members.map((member, index) => [member,
       activeRole(profiles[index].data()),
@@ -59,17 +53,12 @@ export async function startDirectChat(db: Firestore, uid: string, partnerUid: st
     const names = Object.fromEntries(members.map((member, index) => [member,
       String(profiles[index].data()?.profileName || '名前未設定').slice(0, 100),
     ]))
-    if (room.exists()) {
-      // 再開時は、開始時に保存した表示名・役割・依頼者を変更しない。
-      transaction.update(roomRef, { status: 'active', updatedAt: serverTimestamp() })
-    } else {
-      transaction.set(roomRef, {
-        members, names, status: 'active', updatedAt: serverTimestamp(),
-        requesterUid: uid, participantRoles, createdAt: serverTimestamp(),
-      })
-    }
+    transaction.set(roomRef, {
+      members, names, status: 'active', updatedAt: serverTimestamp(),
+      requesterUid: uid, participantRoles, createdAt: serverTimestamp(),
+    })
   })
-  return id
+  return roomRef.id
 }
 
 /** 市民の依頼者だけが終了でき、履歴は残す。 */

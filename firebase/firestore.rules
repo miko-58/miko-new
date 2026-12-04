@@ -23,8 +23,7 @@ service cloud.firestore {
           && data.members is list && data.members.size() == 2
           && data.members[0] is string && data.members[1] is string
           && data.members[0] < data.members[1]
-          && chatId == 'v2_' + string(data.members[0].size()) + ':' + data.members[0]
-            + string(data.members[1].size()) + ':' + data.members[1]
+          && chatId.matches('[A-Za-z0-9]{20}')
           && request.auth.uid in data.members
           && data.names is map && data.names.keys().hasOnly(data.members)
           && data.names[data.members[0]] is string && data.names[data.members[0]].size() <= 100
@@ -46,7 +45,7 @@ service cloud.firestore {
           && ((members[0] == request.auth.uid && request.resource.data.participantRoles[members[1]] == 'hero' && isHero(members[1]))
             || (members[1] == request.auth.uid && request.resource.data.participantRoles[members[0]] == 'hero' && isHero(members[0])));
       }
-      // 初回開始のトランザクションは未作成の部屋も確認する。
+      // 新規依頼のトランザクションは、未作成の部屋だけを確認する。
       allow get: if request.auth != null
         && (!exists(/databases/$(database)/documents/directChats/$(chatId)) || participant());
       allow list: if participant();
@@ -58,11 +57,9 @@ service cloud.firestore {
         && request.resource.data.participantRoles == resource.data.participantRoles
         && request.resource.data.requesterUid == resource.data.requesterUid
         && request.resource.data.createdAt == resource.data.createdAt
-        && ((resource.data.status == 'closed' && starting()
-              && request.auth.uid == resource.data.requesterUid)
-          || (resource.data.status == 'active' && request.resource.data.status == 'closed'
-            && request.auth.uid == resource.data.requesterUid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])));
+        && resource.data.status == 'active' && request.resource.data.status == 'closed'
+        && request.auth.uid == resource.data.requesterUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
 
       match /messages/{messageId} {
         function room() {

@@ -5,7 +5,7 @@ import { BackIcon, SendIcon, UserIcon } from '../components/icons'
 import nearuLogo from '../assets/nearu-logo.png'
 import { useAuth } from '../contexts/AuthContext'
 import { db } from '../lib/firebase'
-import { DirectChatError, endDirectChat, partnerName, MAX_MESSAGE_LENGTH, readDirectChat, sendDirectMessage, startDirectChat, type DirectChat } from '../lib/directChat'
+import { partnerName, MAX_MESSAGE_LENGTH, readDirectChat, sendDirectMessage, type DirectChat } from '../lib/directChat'
 import './Chat.css'
 import BottomNav from '../components/BottomNav'
 
@@ -35,9 +35,6 @@ function ChatRoom({ chatId, uid }: { chatId: string; uid: string }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [room, setRoom] = useState<DirectChat | null>(null)
-  const [changing, setChanging] = useState(false)
-  const changePending = useRef(false)
-  const [changeError, setChangeError] = useState('')
   const [loading, setLoading] = useState(true)
   const [messagesLoading, setMessagesLoading] = useState(true)
   const [messages, setMessages] = useState<Message[]>([])
@@ -95,31 +92,13 @@ function ChatRoom({ chatId, uid }: { chatId: string; uid: string }) {
     if (thread && followMessagesRef.current) thread.scrollTop = thread.scrollHeight
   }, [messages])
 
-  const canSend = allowed && room?.status === 'active' && !changing && !messagesLoading && !messageError
-
-  async function changeConversation() {
-    if (!room || !allowed || !canFinish || changePending.current || sendingRef.current) return
-    changePending.current = true
-    setChanging(true)
-    setChangeError('')
-    try {
-      if (room.status === 'active') await endDirectChat(db, uid, room.id)
-      else await startDirectChat(db, uid, room.members.find(member => member !== uid)!)
-    } catch (error) {
-      setChangeError(error instanceof DirectChatError ? error.message : 'やり取りの状態を変更できませんでした。もう一度お試しください。')
-    } finally {
-      changePending.current = false
-      setChanging(false)
-    }
-  }
+  const canSend = allowed && room?.status === 'active' && !messagesLoading && !messageError
 
   function handleResolutionAction() {
     if (!room || !canFinish) return
     if (room.status === 'active') {
       navigate(`/chat/${encodeURIComponent(room.id)}/resolve`)
-      return
     }
-    void changeConversation()
   }
 
   async function handleSend() {
@@ -148,7 +127,7 @@ function ChatRoom({ chatId, uid }: { chatId: string; uid: string }) {
         <details className="chat-menu">
           <summary aria-label="チャットメニュー"><span aria-hidden="true">⋮</span></summary>
           <div><Link to="/messages">メッセージ一覧</Link>
-            {allowed && canFinish && <button type="button" disabled={changing || sending} onClick={handleResolutionAction}>{room?.status === 'active' ? '解決した' : '依頼を再開'}</button>}
+            {allowed && canFinish && room?.status === 'active' && <button type="button" disabled={sending} onClick={handleResolutionAction}>解決した</button>}
           </div>
         </details>
       </div>
@@ -157,9 +136,8 @@ function ChatRoom({ chatId, uid }: { chatId: string; uid: string }) {
         <div><h1>{partnerName(room, uid)}</h1><p>{room.status === 'active' ? isHero ? '市民からの相談に対応中' : 'ヒーローとやり取り中' : isHero ? '終了した相談' : '終了した依頼'}</p></div>
       </div>}
       <header className="chat-header">
-        {allowed && room && canFinish ? <button className="chat-session-action" type="button" disabled={changing || sending} onClick={handleResolutionAction}>{changing ? '更新中…' : room.status === 'active' ? '解決した' : 'この依頼を再開'}</button> : <h1>{isHero ? '市民からの相談' : 'メッセージ'}</h1>}
+        {allowed && room && canFinish && room.status === 'active' ? <button className="chat-session-action" type="button" disabled={sending} onClick={handleResolutionAction}>解決した</button> : <h1>{isHero ? '市民からの相談' : 'メッセージ'}</h1>}
       </header>
-      {changeError && <p className="chat-feedback" role="alert">{changeError}</p>}
       <div className="chat-thread" ref={threadRef} role="log" aria-label="会話履歴" aria-live="polite" aria-relevant="additions text" onScroll={() => {
         const thread = threadRef.current
         if (thread) followMessagesRef.current = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80
@@ -184,7 +162,7 @@ function ChatRoom({ chatId, uid }: { chatId: string; uid: string }) {
       </div>
       {allowed && <>
         <p className="chat-safety"><svg viewBox="0 0 48 54" aria-hidden="true"><path d="M24 3 44 11v16c0 11-13 20-20 24C17 47 4 38 4 27V11Z" fill="#fff" stroke="currentColor" strokeWidth="3" /><path d="m24 9 14 6v12c0 7-8 14-14 18-6-4-14-11-14-18V15Z" fill="#008c76" /><path d="M24 35s-11-7-11-13c0-6 8-7 11-1 3-6 11-5 11 1 0 6-11 13-11 13" fill="white" /></svg><span>個人情報やお金のやり取りはしないでください</span></p>
-        {room?.status !== 'active' && <p className="chat-feedback">{isHero ? 'この相談は終了しています。' : 'この依頼は終了しています。再開するとメッセージを送れます。'}</p>}
+        {room?.status !== 'active' && <p className="chat-feedback">{isHero ? 'この相談は終了しています。' : 'この依頼は終了しています。新しい依頼は地図から始めてください。'}</p>}
         {sendError && <p className="chat-feedback" role="alert">{sendError}</p>}
         <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void handleSend() }}>
           <textarea

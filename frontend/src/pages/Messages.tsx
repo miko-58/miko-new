@@ -27,7 +27,8 @@ function ConversationList({ uid }: { uid: string }) {
   }, () => setViewerRole(null)), [uid])
   useEffect(() => onSnapshot(query(collection(db, 'directChats'), where('members', 'array-contains', uid)), (snapshot) => {
     setRooms(snapshot.docs.map(room => readDirectChat(room.id, room.data()))
-      .sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || b.updatedAt - a.updatedAt))
+      .filter(room => room.status === 'active')
+      .sort((a, b) => b.updatedAt - a.updatedAt))
     setLoading(false)
     setFailed(false)
   }, () => { setLoading(false); setFailed(true) }), [uid])
@@ -68,7 +69,7 @@ function CurrentConversation({ room, uid }: { room: DirectChat; uid: string }) {
     <span className="messages-card__avatar" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="25" stroke="currentColor" strokeWidth="4" /><circle cx="23" cy="27" r="3" fill="currentColor" /><circle cx="41" cy="27" r="3" fill="currentColor" /><path d="M22 39Q32 51 42 39" stroke="currentColor" strokeWidth="4" strokeLinecap="round" /></svg></span>
     <div className="current-conversation__body">
       <div className="messages-card__heading"><h2>{partner}</h2>{state === 'ready' && date && <time dateTime={date.toISOString()}>{date.toLocaleString('ja-JP', today ? { hour: '2-digit', minute: '2-digit' } : { month: 'numeric', day: 'numeric' })}</time>}</div>
-      <p className="messages-card__post">{room.status === 'active' ? room.requesterUid === uid ? 'ヒーローに相談中' : '市民をサポート中' : room.requesterUid === uid ? '終了した依頼' : '終了したサポート'}</p>
+      <p className="messages-card__post">{room.requesterUid === uid ? 'ヒーローに相談中' : '市民をサポート中'}</p>
       <div className="messages-card__latest">
         <p>{state === 'loading' ? 'メッセージを読み込み中...' : state === 'error' ? '最新メッセージを取得できませんでした' : latest?.text || 'まだメッセージはありません'}</p>
       </div>
