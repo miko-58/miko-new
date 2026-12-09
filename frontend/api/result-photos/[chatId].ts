@@ -1,6 +1,6 @@
 import { getFirestore } from 'firebase-admin/firestore'
-import { signCloudinaryPhoto } from '../_lib/cloudinaryPhotos.ts'
-import { getFirebaseApp, verifyBearerToken } from '../_lib/firebaseAdmin.ts'
+import { signCloudinaryPhoto } from '../_lib/cloudinaryPhotos.js'
+import { getFirebaseApp, verifyBearerToken } from '../_lib/firebaseAdmin.js'
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 const ROUTE_PREFIX = '/api/result-photos/'

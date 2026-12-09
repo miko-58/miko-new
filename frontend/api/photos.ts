@@ -1,5 +1,5 @@
-import { cloudinaryConfig, uploadCloudinaryPhoto } from './_lib/cloudinaryPhotos.ts'
-import { verifyBearerToken } from './_lib/firebaseAdmin.ts'
+import { cloudinaryConfig, uploadCloudinaryPhoto } from './_lib/cloudinaryPhotos.js'
+import { verifyBearerToken } from './_lib/firebaseAdmin.js'
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024
 
