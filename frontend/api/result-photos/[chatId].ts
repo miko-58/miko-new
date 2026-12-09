@@ -48,7 +48,9 @@ export async function GET(request: Request) {
       },
       { headers: NO_STORE_HEADERS },
     )
-  } catch {
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[result-photos] failed:', { message })
     return Response.json({ error: '写真を読み込めませんでした' }, { status: 500, headers: NO_STORE_HEADERS })
   }
 }

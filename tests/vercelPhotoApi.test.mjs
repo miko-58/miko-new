@@ -1,8 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { normalizeEnvValue, normalizePrivateKey } from '../frontend/api/_lib/firebaseAdmin.ts'
 import { GET as healthGet } from '../frontend/api/health.ts'
 import { POST as photosPost } from '../frontend/api/photos.ts'
 import { extractChatId, GET as resultPhotosGet } from '../frontend/api/result-photos/[chatId].ts'
+
+test('normalizeEnvValue and normalizePrivateKey strip quotes, commas, and unescape newlines', () => {
+  assert.equal(normalizeEnvValue('  "help5-d7f86",  '), 'help5-d7f86')
+  assert.equal(
+    normalizePrivateKey('"-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n",'),
+    '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
+  )
+})
 
 test('health endpoint returns 200 OK JSON', async () => {
   const response = healthGet()
