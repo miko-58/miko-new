@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
+import { onAuthStateChanged, type User } from 'firebase/auth'
 import { auth, authPersistenceReady } from '../lib/firebase'
 import { ensureUserProfile } from '../lib/userProfile'
 
@@ -36,10 +36,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             console.error('Failed to prepare user profile', error)
           })
         }
-      })
-
-      void getRedirectResult(auth).catch((error) => {
-        console.error('Failed to process Google authentication redirect', error)
       })
     }).catch((error) => {
       console.error('Failed to initialize authentication persistence', error)
