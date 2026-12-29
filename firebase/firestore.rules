@@ -2,6 +2,23 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function anonymous() {
+      return request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function signedIn() {
+      return request.auth != null && (!anonymous()
+        || get(/databases/$(database)/documents/guestSessions/$(request.auth.uid)).data.get('deleting', false) == false);
+    }
+    match /guestSessions/{uid} {
+      function heartbeat() {
+        return request.auth != null && request.auth.uid == uid && anonymous()
+          && request.resource.data.keys().hasOnly(['lastActiveAt'])
+          && request.resource.data.lastActiveAt == request.time;
+      }
+      allow create: if heartbeat();
+      allow update: if heartbeat() && !resource.data.get('deleting', false);
+    }
+
     function isHero(uid) {
       let profile = get(/databases/$(database)/documents/userProfiles/$(uid)).data;
       return (profile.keys().hasAll(['activeRole']) && profile.activeRole == 'hero')
@@ -15,7 +32,7 @@ service cloud.firestore {
 
     match /directChats/{chatId} {
       function participant() {
-        return request.auth != null && request.auth.uid in resource.data.members;
+        return signedIn() && request.auth.uid in resource.data.members;
       }
       function validRoom() {
         let data = request.resource.data;
@@ -46,10 +63,10 @@ service cloud.firestore {
             || (members[1] == request.auth.uid && request.resource.data.participantRoles[members[0]] == 'hero' && isHero(members[0])));
       }
       // 新規依頼のトランザクションは、未作成の部屋だけを確認する。
-      allow get: if request.auth != null
+      allow get: if signedIn()
         && (!exists(/databases/$(database)/documents/directChats/$(chatId)) || participant());
       allow list: if participant();
-      allow create: if request.auth != null && validRoom() && starting()
+      allow create: if signedIn() && validRoom() && starting()
         && request.resource.data.createdAt == request.time;
       allow update: if participant() && validRoom()
         && request.resource.data.members == resource.data.members
@@ -65,8 +82,8 @@ service cloud.firestore {
         function room() {
           return get(/databases/$(database)/documents/directChats/$(chatId)).data;
         }
-        allow read: if request.auth != null && request.auth.uid in room().members;
-        allow create: if request.auth != null && request.auth.uid in room().members
+        allow read: if signedIn() && request.auth.uid in room().members;
+        allow create: if signedIn() && request.auth.uid in room().members
           && room().status == 'active'
           && request.resource.data.keys().hasOnly(['senderUid', 'text', 'createdAt'])
           && request.resource.data.senderUid == request.auth.uid
@@ -97,7 +114,7 @@ service cloud.firestore {
 
     match /activeHelps/{uid} {
       // 個別の占有確認のみ許可。プロフィールや会話はここに保存しない。
-      allow get: if request.auth != null;
+      allow get: if signedIn();
       function claiming() {
         let id = request.resource.data.helpId;
         let before = get(/databases/$(database)/documents/helpPosts/$(id)).data;
@@ -112,9 +129,9 @@ service cloud.firestore {
         return id is string && request.resource.data.helpId == null && post.status == 'closed'
           && (request.auth.uid == post.authorUid || request.auth.uid == post.acceptedHelperUid);
       }
-      allow create: if request.auth != null
+      allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['helpId']) && claiming();
-      allow update: if request.auth != null
+      allow update: if signedIn()
         && request.resource.data.keys().hasOnly(['helpId'])
         && (request.resource.data == resource.data
           || (resource.data.helpId == null && claiming()) || releasing());
@@ -123,10 +140,10 @@ service cloud.firestore {
 
     match /helpPosts/{postId} {
       // 投稿一覧はログイン済みユーザーだけが読める。
-      allow read: if request.auth != null;
+      allow read: if signedIn();
 
       // 投稿者の UID は、必ず Firebase Authentication の本人と一致させる。
-      allow create: if request.auth != null
+      allow create: if signedIn()
         && request.resource.data.authorUid == request.auth.uid
         && request.resource.data.status == 'open'
         && request.resource.data.acceptedHelperUid == null
@@ -137,7 +154,7 @@ service cloud.firestore {
         ]);
 
       // 完了は双方が実行できる。進行中案件の削除・再オープンは禁止。
-      allow update: if request.auth != null
+      allow update: if signedIn()
         && (resource.data.authorUid == request.auth.uid
           || resource.data.acceptedHelperUid == request.auth.uid)
         && resource.data.status in ['open', 'matched', 'closed']
@@ -145,11 +162,11 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         && releasedAfter(resource.data.authorUid, postId)
         && (resource.data.acceptedHelperUid == null || releasedAfter(resource.data.acceptedHelperUid, postId));
-      allow delete: if request.auth != null && resource.data.authorUid == request.auth.uid
+      allow delete: if signedIn() && resource.data.authorUid == request.auth.uid
         && resource.data.status == 'open' && resource.data.acceptedHelperUid == null;
 
       // 募集中の投稿は、投稿者以外のログイン済みユーザーが1人だけ引き受けられる。
-      allow update: if request.auth != null
+      allow update: if signedIn()
         && participationReady()
         && lockFree(request.auth.uid) && lockFree(resource.data.authorUid)
         && holdsAfter(request.auth.uid, postId) && holdsAfter(resource.data.authorUid, postId)
@@ -168,7 +185,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         function isParticipant() {
           let post = get(/databases/$(database)/documents/helpPosts/$(postId)).data;
-          return request.auth != null
+          return signedIn()
             && post.acceptedHelperUid is string
             && (post.authorUid == request.auth.uid
               || post.acceptedHelperUid == request.auth.uid);
@@ -189,22 +206,22 @@ service cloud.firestore {
 
       // 市民の場所は、投稿者本人以外には公開しない。
       match /private/{privateDocument} {
-        allow read: if request.auth != null
+        allow read: if signedIn()
           && exists(/databases/$(database)/documents/helpPosts/$(postId))
           && get(/databases/$(database)/documents/helpPosts/$(postId)).data.authorUid == request.auth.uid;
 
         // 投稿を作るときに、投稿者が同時に場所情報を保存する。
-        allow create: if request.auth != null
+        allow create: if signedIn()
           && getAfter(/databases/$(database)/documents/helpPosts/$(postId)).data.authorUid == request.auth.uid;
 
-        allow update, delete: if request.auth != null
+        allow update, delete: if signedIn()
           && get(/databases/$(database)/documents/helpPosts/$(postId)).data.authorUid == request.auth.uid;
       }
     }
 
     match /userProfiles/{userId} {
       // 本人は自分のプロフィールを読める。ほかの利用者に公開するのは、現在ヒーローとして活動中のプロフィールだけ。
-      allow read: if request.auth != null && (request.auth.uid == userId
+      allow read: if signedIn() && (request.auth.uid == userId
         || (resource.data.keys().hasAll(['activeRole']) && resource.data.activeRole == 'hero')
         || (!resource.data.keys().hasAll(['activeRole']) && resource.data.keys().hasAll(['role']) && resource.data.role == 'hero'));
 
@@ -223,7 +240,7 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/helpPosts/$(data.closedPostIds[0])).data.authorUid == userId);
       }
       // 初回認証では0。プロフィール未作成での完了は実案件を検証する。
-      allow create: if request.auth != null
+      allow create: if signedIn()
         && request.auth.uid == userId
         && initialHelperCount()
         && initialAuthorCount()
@@ -231,7 +248,7 @@ service cloud.firestore {
         && request.resource.data.ratingCount == 0;
 
       // 回数の更新は、ログイン中の本人に限る。
-      allow update: if request.auth != null && request.auth.uid == userId;
+      allow update: if signedIn() && request.auth.uid == userId;
 
       // 市民が、助けてくれたヒーローへ残す完了解決記録。チャットごとに1件だけ作成できる。
       match /ratings/{chatId} {
@@ -239,7 +256,7 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/directChats/$(chatId)).data;
         }
         function isResultParticipant() {
-          return request.auth != null
+          return signedIn()
             && exists(/databases/$(database)/documents/directChats/$(chatId))
             && request.auth.uid in room().members;
         }
@@ -259,7 +276,7 @@ service cloud.firestore {
             && data.innerPhotoUrl is string && data.innerPhotoUrl.size() > 0 && data.innerPhotoUrl.size() <= 2048
             && data.createdAt == request.time;
         }
-        allow read: if request.auth != null && (request.auth.uid == userId || isResultParticipant());
+        allow read: if signedIn() && (request.auth.uid == userId || isResultParticipant());
         allow create: if validCitizenResult();
       }
     }

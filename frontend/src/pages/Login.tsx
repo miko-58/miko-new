@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth'
+import { GoogleAuthProvider, signInAnonymously, signInWithPopup, signOut } from 'firebase/auth'
 import { auth, authPersistenceReady } from '../lib/firebase'
 import { ensureUserProfile } from '../lib/userProfile'
 import { useAuth } from '../contexts/AuthContext'
@@ -28,8 +28,18 @@ function readSavedOnboarding(): SavedOnboarding | null {
   }
 }
 
-function loginErrorMessage(error: unknown) {
+type LoginMethod = 'google' | 'guest'
+
+function loginErrorMessage(error: unknown, method: LoginMethod) {
   const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+  if (code === 'auth/network-request-failed') return '通信状態を確認して、もう一度お試しください。'
+  if (method === 'guest') {
+    if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+      return '現在ゲストログインは利用できません。'
+    }
+    if (code === 'auth/too-many-requests') return '時間をおいてからもう一度お試しください。'
+    return 'ゲストログインに失敗しました。もう一度お試しください。'
+  }
   if (code === 'auth/popup-closed-by-user') return 'ログイン画面を閉じたため、ログインしていません。'
   if (code === 'auth/popup-blocked') return 'ログイン画面を開けませんでした。ブラウザのポップアップ設定を確認してください。'
   if (code === 'auth/unauthorized-domain') return 'このURLではログインできません。アプリのURL設定を確認してください。'
@@ -40,7 +50,8 @@ function loginErrorMessage(error: unknown) {
 export default function Login() {
   const { user } = useAuth()
   const savedOnboarding = readSavedOnboarding()
-  const [pending, setPending] = useState(false)
+  const [pendingAction, setPendingAction] = useState<LoginMethod | 'profile' | 'cancel' | null>(null)
+  const pending = pendingAction !== null
   const [name, setName] = useState(() => savedOnboarding?.name ?? '')
   const [photoUrl, setPhotoUrl] = useState('')
   const [skill, setSkill] = useState(() => savedOnboarding?.skills[0] ?? '')
@@ -54,16 +65,31 @@ export default function Login() {
     if (user?.displayName && !name) setName(user.displayName)
   }, [name, user?.displayName])
 
-  async function handleLogin() {
-    setPending(true)
+  async function handleLogin(method: LoginMethod) {
+    if (pending) return
+    setPendingAction(method)
     setProfileError('')
     try {
       await authPersistenceReady
-      await signInWithPopup(auth, new GoogleAuthProvider())
+      if (method === 'guest') await signInAnonymously(auth)
+      else await signInWithPopup(auth, new GoogleAuthProvider())
     } catch (error) {
-      setProfileError(loginErrorMessage(error))
+      setProfileError(loginErrorMessage(error, method))
     } finally {
-      setPending(false)
+      setPendingAction(null)
+    }
+  }
+
+  async function cancelGuestSetup() {
+    if (pending || !user?.isAnonymous) return
+    setPendingAction('cancel')
+    try {
+      sessionStorage.removeItem('nearu-onboarding')
+      await signOut(auth)
+    } catch {
+      setProfileError('ログイン画面に戻れませんでした。もう一度お試しください。')
+    } finally {
+      setPendingAction(null)
     }
   }
 
@@ -82,7 +108,7 @@ export default function Login() {
       return
     }
 
-    setPending(true)
+    setPendingAction('profile')
     setProfileError('')
     try {
       // 既存の市民側画面と権限ルールを維持するため、新規登録の初期値は市民にする。
@@ -93,7 +119,7 @@ export default function Login() {
     } catch {
       setProfileError('プロフィールを登録できませんでした。通信状況を確認して、もう一度お試しください。')
     } finally {
-      setPending(false)
+      setPendingAction(null)
     }
   }
 
@@ -102,9 +128,14 @@ export default function Login() {
       <p className="google-login__mark" aria-hidden="true">☺</p>
       <h1 id="google-login-title">Nearu</h1>
       <p>ちょっと困ったを、ちょっと助ける。</p>
-      <button type="button" className="google-login__button" onClick={() => void handleLogin()} disabled={pending}>
-        <span aria-hidden="true">G</span>{pending ? 'Googleに接続しています…' : 'Googleでログイン'}
+      <button type="button" className="google-login__button" onClick={() => void handleLogin('google')} disabled={pending}>
+        <span aria-hidden="true">G</span>{pendingAction === 'google' ? 'Googleに接続しています…' : 'Googleでログイン'}
       </button>
+      <button type="button" className="google-login__button google-login__guest" disabled={pending}
+        aria-describedby="guest-notice" onClick={() => void handleLogin('guest')}>
+        {pendingAction === 'guest' ? 'ゲストでログイン中…' : 'ゲストとしてはじめる'}
+      </button>
+      <small id="guest-notice">ゲストはログアウトしたりブラウザのデータを消したりすると、同じアカウントに戻れません。最終利用から24時間後にアカウント、プロフィール、送信したメッセージ、投稿した写真・評価が削除対象になり、1日1回の処理で削除されます。相手の投稿は残ります。</small>
       {profileError && <p className="google-login__error" role="alert">{profileError}</p>}
     </section></main>
   }
@@ -112,7 +143,7 @@ export default function Login() {
   return <main className="profile-stage profile-stage--citizen"><section className="profile-setup profile-setup--citizen" aria-labelledby="profile-title">
     <div className="profile-setup__banner" aria-hidden="true"><b>NEARU PROFILE</b><span>WELCOME</span><i>⚑</i></div>
     <div className="profile-setup__intro"><div className="profile-setup__avatar">{photoUrl ? <img src={photoUrl} alt="選択したプロフィール写真" /> : <span aria-hidden="true">☺</span>}</div><div>
-      <p className="profile-setup__eyebrow">あなたのプロフィール</p><h1 id="profile-title">はじめに教えてください</h1><p>助け合いのためのプロフィールを登録します。</p>
+      <p className="profile-setup__eyebrow">{user.isAnonymous ? 'ゲストのプロフィール' : 'あなたのプロフィール'}</p><h1 id="profile-title">はじめに教えてください</h1><p>助け合いのためのプロフィールを登録します。</p>
     </div></div>
     <form className="profile-form" onSubmit={(event) => { event.preventDefault(); void continueFromProfile() }}>
       <label className="profile-photo-picker"><input type="file" accept="image/*" onChange={(event) => selectPhoto(event.target.files?.[0])} /><span className="profile-photo-picker__icon"><ImageIcon /></span><span><strong>プロフィール写真</strong><small>{photoUrl ? '写真を変更する' : 'タップして写真を選ぶ'}</small></span><span className="profile-photo-picker__action">選ぶ</span></label>
@@ -121,7 +152,9 @@ export default function Login() {
       <fieldset className="profile-fieldset"><legend>性別</legend><div className="profile-option-grid profile-option-grid--three">{['女性', '男性', '回答しない'].map((option) => <button key={option} type="button" className={`profile-choice${gender === option ? ' is-selected' : ''}`} onClick={() => setGender(option)}>{option}</button>)}</div></fieldset>
       <fieldset className="profile-fieldset"><legend>ほしいもの <small>（報酬）</small></legend><label className="profile-select"><select value={reward} onChange={(event) => setReward(event.target.value)}><option value="">ほしいものを選んでください</option>{rewardOptions.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>{reward === 'その他（自由入力）' && <input className="profile-free-input" value={customReward} onChange={(event) => setCustomReward(event.target.value)} placeholder="ほしいものを自由に書いてください" />}</fieldset>
       {profileError && <p className="profile-form__error" role="alert">{profileError}</p>}
-      <button className="profile-form__submit" type="submit" disabled={pending}>{pending ? 'プロフィールを登録しています…' : <>プロフィールを登録する <span aria-hidden="true">→</span></>}</button>
+      <button className="profile-form__submit" type="submit" disabled={pending}>{pendingAction === 'profile' ? 'プロフィールを登録しています…' : <>プロフィールを登録する <span aria-hidden="true">→</span></>}</button>
+      {user.isAnonymous && <button type="button" className="profile-form__cancel-guest"
+        disabled={pending} onClick={() => void cancelGuestSetup()}>ログイン画面に戻る</button>}
     </form>
   </section></main>
 }

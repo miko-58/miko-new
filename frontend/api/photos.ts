@@ -1,5 +1,6 @@
+import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { cloudinaryConfig, uploadCloudinaryPhoto } from './_lib/cloudinaryPhotos.js'
-import { verifyBearerToken } from './_lib/firebaseAdmin.js'
+import { getFirebaseApp, verifyBearerToken } from './_lib/firebaseAdmin.js'
 
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024
 
@@ -30,8 +31,21 @@ export async function POST(request: Request) {
       return Response.json({ error: '画像のみアップロードできます' }, { status: 400 })
     }
 
+    const guestUid = auth.guest ? auth.uid : undefined
+    const firebaseApp = getFirebaseApp()
     const buffer = Buffer.from(await file.arrayBuffer())
-    return Response.json(await uploadCloudinaryPhoto(buffer))
+    // 所有者は認証済みUID、写真IDはサーバー生成値のみを使う。
+    const reserve = guestUid ? async (id: string) => {
+      const db = getFirestore(firebaseApp)
+      const session = db.collection('guestSessions').doc(guestUid)
+      await db.runTransaction(async tx => {
+        const data = (await tx.get(session)).data()
+        if (!data || data.deleting) throw new Error('Guest unavailable')
+        tx.update(session, { lastActiveAt: FieldValue.serverTimestamp() })
+        tx.create(session.collection('uploads').doc(), { id })
+      })
+    } : undefined
+    return Response.json(await uploadCloudinaryPhoto(buffer, reserve))
   } catch {
     return Response.json({ error: '写真を保存できませんでした' }, { status: 500 })
   }

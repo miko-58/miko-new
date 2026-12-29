@@ -133,3 +133,7 @@
   .profile-choice b { width: 17px; height: 17px; border-width: 1.5px; font-size: 10px; }
   .profile-form__submit { min-height: 44px; border-width: 2px; border-radius: 12px; box-shadow: 0 3px 0 #10332d; font-size: 14px; }
 }
+
+.google-login__guest { background: #ffe36c; }
+.google-login #guest-notice { color: #435e55; text-align: left; font-size: 13px; line-height: 1.65; }
+.profile-form__cancel-guest { padding: 10px; border: 0; background: transparent; color: #10332d; text-decoration: underline; cursor: pointer; }

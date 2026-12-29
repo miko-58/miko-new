@@ -90,7 +90,7 @@ function HeroMyPage({
             <button type="button" className="hero-my-page__edit" aria-label="プロフィールを編集">✎</button>
           </div>
           <h1>{displayName}</h1>
-          <p className="hero-my-page__role">ヒーロー</p>
+          <p className="hero-my-page__role">ヒーロー{user.isAnonymous && '（ゲスト）'}</p>
           <p className="hero-my-page__meta">ID {user.uid.slice(0, 12)}</p>
           <p className="hero-my-page__meta">{joinedLabel}</p>
         </div>
@@ -253,6 +253,13 @@ export default function MyPage() {
     }
   }
 
+  const requestLogout = () => {
+    if (user.isAnonymous && !window.confirm(
+      'ログアウトすると、このゲストアカウントに戻れず、チャット履歴や評価を確認できなくなります。ログアウトしますか？',
+    )) return
+    void handleLogout()
+  }
+
   const displayName = profile.profileName || user.displayName || '名前未設定'
   const displayedStats = {
     ...stats,
@@ -268,7 +275,7 @@ export default function MyPage() {
       stats={displayedStats}
       failedPhotoURL={failedPhotoURL}
       onPhotoError={() => setFailedPhotoURL(user.photoURL)}
-      onLogout={() => void handleLogout()}
+      onLogout={requestLogout}
       isLoggingOut={isLoggingOut}
       logoutError={logoutError}
       modeError={modeError}
@@ -287,7 +294,7 @@ export default function MyPage() {
             <details className="hero-my-page__settings">
             <summary aria-label="設定"><SettingsIcon aria-hidden="true" /></summary>
             <div>
-              <button type="button" onClick={() => void handleLogout()} disabled={isLoggingOut}>
+              <button type="button" onClick={requestLogout} disabled={isLoggingOut}>
                 {isLoggingOut ? 'ログアウト中...' : 'ログアウト'}
               </button>
               {logoutError && <p role="alert">{logoutError}</p>}
@@ -311,7 +318,7 @@ export default function MyPage() {
               )}
             </div>
             <h1>{displayName}</h1>
-            <p className="hero-my-page__role">市民</p>
+            <p className="hero-my-page__role">市民{user.isAnonymous && '（ゲスト）'}</p>
           </div>
           {profile && (
             <div className="hero-my-page__facts citizen-my-page__facts">

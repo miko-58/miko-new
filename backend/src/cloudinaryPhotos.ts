@@ -27,9 +27,10 @@ export function cloudinaryPhotoId(value: unknown, cloudName: string): string {
   return match[1];
 }
 
-export async function uploadCloudinaryPhoto(buffer: Buffer) {
+export async function uploadCloudinaryPhoto(buffer: Buffer, reserve?: (id: string) => Promise<void>) {
   const config = cloudinaryConfig();
   const publicId = `nearu/posts/${randomUUID()}`;
+  if (reserve) await reserve(publicId)
   const result = await new Promise<{ secure_url: string }>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
       ...config, public_id: publicId, resource_type: 'image', type: 'authenticated',

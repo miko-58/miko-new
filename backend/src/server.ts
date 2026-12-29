@@ -1,4 +1,4 @@
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { cloudinaryConfig, signCloudinaryPhoto, uploadCloudinaryPhoto } from './cloudinaryPhotos.js';
 import express from "express";
 import cors from "cors";
@@ -34,8 +34,10 @@ app.post("/api/photos", upload.single("photo"), async (req, res) => {
   try {
     const authorization = req.header("authorization");
     if (!authorization?.startsWith("Bearer ")) return res.status(401).json({ error: "ログインが必要です" });
+    let guestUid: string | undefined;
     try {
-      await getAuth(firebaseApp).verifyIdToken(authorization.slice("Bearer ".length));
+      const token = await getAuth(firebaseApp).verifyIdToken(authorization.slice("Bearer ".length), true);
+      if (token.firebase.sign_in_provider === 'anonymous') guestUid = token.uid;
     } catch {
       return res.status(401).json({ error: 'ログインを確認できませんでした' });
     }
@@ -44,7 +46,18 @@ app.post("/api/photos", upload.single("photo"), async (req, res) => {
       return res.status(503).json({ error: 'Cloudinaryの接続設定がありません。管理者に確認してください。' });
     }
     if (!req.file.mimetype.startsWith("image/")) return res.status(400).json({ error: "画像のみアップロードできます" });
-    res.json(await uploadCloudinaryPhoto(req.file.buffer));
+    // 所有者は認証済みUID、写真IDはサーバー生成値のみを使う。
+    const reserve = guestUid ? async (id: string) => {
+      const db = getFirestore(firebaseApp)
+      const session = db.collection('guestSessions').doc(guestUid)
+      await db.runTransaction(async tx => {
+        const data = (await tx.get(session)).data()
+        if (!data || data.deleting) throw new Error('Guest unavailable')
+        tx.update(session, { lastActiveAt: FieldValue.serverTimestamp() })
+        tx.create(session.collection('uploads').doc(), { id })
+      })
+    } : undefined
+    res.json(await uploadCloudinaryPhoto(req.file.buffer, reserve));
   } catch {
     res.status(500).json({ error: "写真を保存できませんでした" });
   }

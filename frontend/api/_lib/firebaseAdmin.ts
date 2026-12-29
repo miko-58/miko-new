@@ -37,14 +37,14 @@ export function getFirebaseApp(): App {
 export async function verifyBearerToken(
   request: Request,
   headers?: Record<string, string>,
-): Promise<{ uid: string } | { error: Response }> {
+): Promise<{ uid: string; guest: boolean } | { error: Response }> {
   const authorization = request.headers.get('authorization')
   if (!authorization?.startsWith('Bearer ')) {
     return { error: Response.json({ error: 'ログインが必要です' }, { status: 401, headers }) }
   }
   try {
     const decoded = await getAuth(getFirebaseApp()).verifyIdToken(authorization.slice('Bearer '.length))
-    return { uid: decoded.uid }
+    return { uid: decoded.uid, guest: decoded.firebase.sign_in_provider === 'anonymous' }
   } catch (err) {
     const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : undefined
     const message = err instanceof Error ? err.message : String(err)
