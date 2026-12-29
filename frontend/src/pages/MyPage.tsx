@@ -1,7 +1,10 @@
+import { locationCleanupWarning } from '../lib/locationCleanup'
+import { logoutWithLocationCleanup } from '../lib/locationLogout'
+import { clearLocation, pauseSharing } from '../lib/locationSession'
 import HeroMemories from '../components/HeroMemories'
 import { useEffect, useRef, useState } from 'react'
 import { signOut } from 'firebase/auth'
-import { collection, deleteField, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { collection, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { useAuth } from '../contexts/AuthContext'
 import { auth, db } from '../lib/firebase'
 import { emptyUserStats, readUserStats, type UserStats } from '../lib/userProfile'
@@ -183,14 +186,26 @@ export default function MyPage() {
   const [logoutError, setLogoutError] = useState('')
 
   const handleLogout = async () => {
-    if (isLoggingOut) return
+    if (isLoggingOut || !user) return
     setIsLoggingOut(true)
     setLogoutError('')
     try {
-      await signOut(auth)
+      pauseSharing(user.uid)
+      let warning = locationCleanupWarning({ code: 'deadline-exceeded' })
+      const confirmed = await logoutWithLocationCleanup(
+        signal => clearLocation(user.uid, { reason: 'logout', signal }).catch(error => {
+          warning = locationCleanupWarning(error)
+          throw error
+        }),
+        () => signOut(auth),
+      )
+      if (!confirmed) {
+        window.alert('ログアウトしました。' + warning + ' 最後の位置が地図に残っている可能性があります。')
+      }
     } catch {
       setLogoutError('ログアウトできませんでした。もう一度お試しください。')
     } finally {
+      pauseSharing()
       setIsLoggingOut(false)
     }
   }
@@ -242,14 +257,17 @@ export default function MyPage() {
     setViewMode(mode)
     setModeError('')
     try {
-      await updateDoc(doc(db, 'userProfiles', user.uid), {
-        activeRole: mode,
-        ...(mode === 'citizen' ? { heroLocation: deleteField(), heroLocationUpdatedAt: deleteField() } : {}),
-        updatedAt: serverTimestamp(),
-      })
-    } catch {
+      if (mode === 'citizen') {
+        await clearLocation(user.uid, { reason: 'citizen' })
+      } else {
+        await updateDoc(doc(db, 'userProfiles', user.uid), {
+          activeRole: mode,
+          updatedAt: serverTimestamp(),
+        })
+      }
+    } catch (error) {
       setViewMode(previousMode)
-      setModeError('役割を切り替えられませんでした。もう一度お試しください。')
+      setModeError(mode === 'citizen' ? '市民に切り替えられませんでした。' + locationCleanupWarning(error) : '役割を切り替えられませんでした。もう一度お試しください。')
     }
   }
 

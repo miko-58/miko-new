@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import HeroLocationTracker from './HeroLocationTracker'
 import { db } from '../lib/firebase'
 
 type RoleMode = 'hero' | 'citizen'
@@ -10,26 +11,27 @@ type RoleMode = 'hero' | 'citizen'
 export default function RoleIndicator() {
   const { user } = useAuth()
   const location = useLocation()
-  const [mode, setMode] = useState<RoleMode>('citizen')
+  const [entry, setEntry] = useState<{ uid: string; mode: RoleMode }>()
 
   useEffect(() => {
     if (!user) return
 
     const unsubscribe = onSnapshot(doc(db, 'userProfiles', user.uid), (snapshot) => {
       const data = snapshot.data()
-      setMode(data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen')
-    })
+      const mode = data?.activeRole === 'hero' || (data?.activeRole !== 'citizen' && data?.role === 'hero') ? 'hero' : 'citizen'
+      setEntry({ uid: user.uid, mode })
+    }, () => setEntry(undefined))
 
     return () => {
       unsubscribe()
     }
   }, [user])
 
-  // マイページには役割切替ボタン自体があるため、重なるバッジは表示しない。
-  if (!user || location.pathname === '/mypage') return null
+  if (!user || entry?.uid !== user.uid) return null
+  if (entry.mode === 'hero') return <HeroLocationTracker key={user.uid} uid={user.uid} />
+  if (location.pathname === '/mypage') return null
 
-  return <p className={`role-indicator role-indicator--${mode}`} aria-live="polite">
-    <span aria-hidden="true">{mode === 'hero' ? '🛡️' : '🌼'}</span>
-    {mode === 'hero' ? 'ヒーローとして利用中' : '市民として利用中'}
+  return <p className="role-indicator role-indicator--citizen" aria-live="polite">
+    <span aria-hidden="true">🌼</span>市民として利用中
   </p>
 }
