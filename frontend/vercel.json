@@ -1,4 +1,7 @@
 {
+  "crons": [
+    { "path": "/api/cleanup-locations", "schedule": "0 15 * * *" }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/).*)",

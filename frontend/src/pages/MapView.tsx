@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { collection, doc, onSnapshot, query, where, type DocumentData } from 'firebase/firestore'
+import { collection, doc, getDocFromServer, onSnapshot, type DocumentData } from 'firebase/firestore'
 import { AttributionControl, Circle, CircleMarker, MapContainer, Pane, Popup, TileLayer, useMap } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
 import BottomNav from '../components/BottomNav'
 import { useAuth } from '../contexts/AuthContext'
 import { DirectChatError, startDirectChat } from '../lib/directChat'
+import { isVisible, locationExpiry } from '../lib/locationExpiry'
 import { db } from '../lib/firebase'
 import 'leaflet/dist/leaflet.css'
 import './MapView.css'
@@ -14,6 +15,7 @@ type ViewMode = 'map' | 'list'
 type Position = { latitude: number; longitude: number; accuracy: number }
 type HeroPin = {
   id: string
+  expiresAt: number
   name: string
   skills: string[]
   gender: string
@@ -48,16 +50,16 @@ function resolveUserRole(data: DocumentData | undefined): UserRole {
     : 'citizen'
 }
 
-function toHeroPin(id: string, data: DocumentData): HeroPin | null {
+function toHeroPin(id: string, data: DocumentData, location: DocumentData): HeroPin | null {
   if (resolveUserRole(data) !== 'hero') return null
 
-  const location = data.heroLocation
   if (!location || typeof location.latitude !== 'number' || typeof location.longitude !== 'number') {
     return null
   }
 
   return {
     id,
+    expiresAt: locationExpiry(location.updatedAt.toMillis()),
     name: typeof data.profileName === 'string' && data.profileName.trim() ? data.profileName : 'ヒーロー',
     skills: Array.isArray(data.skills)
       ? data.skills.filter((skill): skill is string => typeof skill === 'string')
@@ -262,7 +264,7 @@ export default function MapView() {
   const supportsGeolocation = typeof navigator !== 'undefined' && Boolean(navigator.geolocation)
 
   const [position, setPosition] = useState<Position | null>(null)
-  const [locating, setLocating] = useState(supportsGeolocation)
+  const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState(supportsGeolocation ? '' : GEOLOCATION_UNSUPPORTED_MESSAGE)
   const [view, setView] = useState<ViewMode>('map')
   const [heroPins, setHeroPins] = useState<HeroPin[]>([])
@@ -337,11 +339,15 @@ export default function MapView() {
 
   useEffect(() => {
     activeRef.current = true
-    requestCurrentPosition()
     return () => {
       activeRef.current = false
     }
-  }, [requestCurrentPosition])
+  }, [])
+
+  const isCitizen = viewerRoleEntry?.uid === user?.uid && viewerRoleEntry?.role === 'citizen'
+  useEffect(() => {
+    if (isCitizen) locate()
+  }, [isCitizen, locate])
 
   useEffect(() => {
     if (!user) return
@@ -354,26 +360,70 @@ export default function MapView() {
   }, [user])
 
   useEffect(() => {
-    const heroesQuery = query(collection(db, 'userProfiles'), where('activeRole', '==', 'hero'))
-    return onSnapshot(
-      heroesQuery,
-      (snapshot) => {
-        const pins: HeroPin[] = []
-        for (const hero of snapshot.docs) {
-          if (hero.id === user?.uid) continue
-          const pin = toHeroPin(hero.id, hero.data())
-          if (pin) pins.push(pin)
+    if (!user) return
+    const pins = new Map<string, HeroPin>()
+    const versions = new Map<string, number>()
+    let timer: number | undefined
+    function renderPins() {
+      window.clearTimeout(timer)
+      const now = Date.now()
+      let next = Infinity
+      for (const [id, pin] of pins) {
+        if (!isVisible(pin.expiresAt, now)) pins.delete(id)
+        else next = Math.min(next, pin.expiresAt)
+      }
+      setHeroPins([...pins.values()])
+      if (Number.isFinite(next)) timer = window.setTimeout(renderPins, next - now)
+    }
+
+    async function loadPin(id: string, version: number) {
+      try {
+        const [profile, location] = await Promise.all([
+          getDocFromServer(doc(db, 'userProfiles', id)),
+          getDocFromServer(doc(db, 'heroLocations', id)),
+        ])
+        if (versions.get(id) !== version) return
+        const pin = profile.exists() && location.exists()
+          ? toHeroPin(id, profile.data(), location.data()) : null
+        if (pin) pins.set(id, pin)
+        else pins.delete(id)
+      } catch {
+        if (versions.get(id) !== version) return
+        pins.delete(id)
+      }
+      renderPins()
+    }
+
+    document.addEventListener('visibilitychange', renderPins)
+    const unsubscribe = onSnapshot(collection(db, 'heroPresence'), snapshot => {
+      for (const change of snapshot.docChanges()) {
+        const id = change.doc.id
+        if (id === user.uid) continue
+        const version = change.doc.data().updatedAt?.toMillis()
+        if (change.type === 'removed' || !version || !isVisible(locationExpiry(version), Date.now())) {
+          versions.delete(id)
+          pins.delete(id)
+        } else {
+          versions.set(id, version)
+          void loadPin(id, version)
         }
-        setHeroPins(pins)
-        setHeroesLoading(false)
-        setHeroesError('')
-      },
-      () => {
-        setHeroPins([])
-        setHeroesLoading(false)
-        setHeroesError('ヒーローを読み込めませんでした。時間をおいて開き直してください。')
-      },
-    )
+      }
+      renderPins()
+      setHeroesLoading(false)
+      setHeroesError('')
+    }, () => {
+      versions.clear()
+      pins.clear()
+      renderPins()
+      setHeroesLoading(false)
+      setHeroesError('ヒーローを読み込めませんでした。時間をおいて開き直してください。')
+    })
+    return () => {
+      unsubscribe()
+      versions.clear()
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', renderPins)
+    }
   }, [user?.uid])
 
   const canStartChat = Boolean(user && viewerRoleEntry?.uid === user.uid && viewerRoleEntry.role === 'citizen')
