@@ -8,15 +8,14 @@ import Resolve from './pages/Resolve'
 import MyPage from './pages/MyPage'
 import { useAuth } from './contexts/AuthContext'
 import Login from './pages/Login'
-import HeroLocationTracker from './components/HeroLocationTracker'
 import RoleIndicator from './components/RoleIndicator'
 import { db } from './lib/firebase'
 
 function AppLayout() {
   return (
     <div className="app-shell">
-      <RoleIndicator />
       <div className="app-shell__main">
+        <RoleIndicator />
         <Outlet />
       </div>
     </div>
@@ -55,7 +54,6 @@ function App() {
   }
   return (
     <BrowserRouter>
-      <HeroLocationTracker />
       <Routes>
         <Route path="/" element={<Navigate to="/map" replace />} />
         <Route element={<AppLayout />}>

@@ -219,11 +219,41 @@ service cloud.firestore {
       }
     }
 
+    match /heroPresence/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/heroLocations/$(uid)).data.updatedAt == request.time;
+      // 通知だけ消して座標を残す更新は許可しない。
+      allow delete: if signedIn() && request.auth.uid == uid
+        && !existsAfter(/databases/$(database)/documents/heroLocations/$(uid));
+    }
+
+    match /heroLocations/{uid} {
+      // 一覧取得は禁止。座標はサーバー時刻で有効な間だけ個別取得できる。
+      allow get: if signedIn()
+        && resource.data.updatedAt + duration.value(5, 'm') > request.time
+        && isHero(uid);
+      allow create, update: if signedIn() && request.auth.uid == uid && isHero(uid)
+        && request.resource.data.keys().hasOnly(['latitude', 'longitude', 'updatedAt'])
+        && request.resource.data.latitude is number
+        && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90
+        && request.resource.data.longitude is number
+        && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/heroPresence/$(uid)).data.updatedAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
     match /userProfiles/{userId} {
+      function noLocation(data) {
+        return !data.keys().hasAny(['heroLocation', 'heroLocationUpdatedAt']);
+      }
       // 本人は自分のプロフィールを読める。ほかの利用者に公開するのは、現在ヒーローとして活動中のプロフィールだけ。
       allow read: if signedIn() && (request.auth.uid == userId
-        || (resource.data.keys().hasAll(['activeRole']) && resource.data.activeRole == 'hero')
-        || (!resource.data.keys().hasAll(['activeRole']) && resource.data.keys().hasAll(['role']) && resource.data.role == 'hero'));
+        || (noLocation(resource.data) && ((resource.data.keys().hasAll(['activeRole']) && resource.data.activeRole == 'hero')
+        || (!resource.data.keys().hasAll(['activeRole']) && resource.data.keys().hasAll(['role']) && resource.data.role == 'hero'))));
 
       function initialHelperCount() {
         let data = request.resource.data;
@@ -242,13 +272,15 @@ service cloud.firestore {
       // 初回認証では0。プロフィール未作成での完了は実案件を検証する。
       allow create: if signedIn()
         && request.auth.uid == userId
+        && noLocation(request.resource.data)
         && initialHelperCount()
         && initialAuthorCount()
         && request.resource.data.ratingSum == 0
         && request.resource.data.ratingCount == 0;
 
       // 回数の更新は、ログイン中の本人に限る。
-      allow update: if signedIn() && request.auth.uid == userId;
+      allow update: if signedIn() && request.auth.uid == userId
+        && noLocation(request.resource.data);
 
       // 市民が、助けてくれたヒーローへ残す完了解決記録。チャットごとに1件だけ作成できる。
       match /ratings/{chatId} {
