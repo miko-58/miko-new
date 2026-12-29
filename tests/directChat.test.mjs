@@ -85,6 +85,7 @@ test('only the citizen requester can end, and a new request keeps the old histor
   await sendDirectMessage(db('a'), id, 'a', '残す履歴')
   await assert.rejects(endDirectChat(db('b'), 'b', id), /始めた市民だけ/)
   await endDirectChat(db('a'), 'a', id)
+  assert.equal((await getDoc(doc(db('a'), 'directChats', id))).data().status, 'closed')
   await assertFails(sendDirectMessage(db('b'), id, 'b', 'closed'))
   await endDirectChat(db('a'), 'a', id) // 終了済みの再操作で他の会話へ影響しない。
   const next = await startDirectChat(db('a'), 'a', 'b')
@@ -95,7 +96,7 @@ test('only the citizen requester can end, and a new request keeps the old histor
 })
 test('direct writes cannot change participants or delete history', async () => {
   const id = await startDirectChat(db('a'), 'a', 'b')
-  await assertFails(updateDoc(doc(db('a'), 'directChats', id), { status: 'closed', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(doc(db('b'), 'directChats', id), { status: 'closed', updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(doc(db('a'), 'directChats', id), { members: ['a', 'c'], updatedAt: serverTimestamp() }))
   await assertFails(deleteDoc(doc(db('a'), 'directChats', id)))
   const other = 'abcdefghijklmnopqrstu'
@@ -103,6 +104,8 @@ test('direct writes cannot change participants or delete history', async () => {
   batch.set(doc(db('a'), 'directChats', other), { members: ['a', 'c'], names: { a: 'a', c: 'c' }, status: 'active', createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
   await assertFails(batch.commit())
   await assert.rejects(endDirectChat(db('c'), 'c', id))
+  await assertSucceeds(updateDoc(doc(db('a'), 'directChats', id), { status: 'closed', updatedAt: serverTimestamp() }))
+  await assertFails(updateDoc(doc(db('a'), 'directChats', id), { status: 'active', updatedAt: serverTimestamp() }))
 })
 test('self chat, missing profile, invalid message and unauthenticated access fail', async () => {
   await assert.rejects(startDirectChat(db('a'), 'a', 'a'))

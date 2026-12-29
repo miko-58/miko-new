@@ -102,9 +102,8 @@ export async function endDirectChat(db: Firestore, uid: string, id: string) {
     const data = room.data()
 
     if (!data?.members?.includes(uid) || data.requesterUid !== uid) throw new DirectChatError('依頼を終了できるのは、チャットを始めた市民だけです。')
-    if (data.status === 'closed') return transaction.update(
-      roomRef, 
-      { status: 'closed', updatedAt: serverTimestamp() })
+    if (data.status === 'closed') return
+    transaction.update(roomRef, { status: 'closed', updatedAt: serverTimestamp() })
   })
 }
 
